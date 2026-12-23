@@ -177,6 +177,21 @@ struct SMBMediaDriverTests {
         #expect(await error(of: read) == .timedOut)
     }
 
+    /// Neither has a read timeout that would end it here.
+    @Test("a share that waits behind a lookup that hangs ends as well")
+    func waitingBehindAHungDial() async throws {
+        let rig = Rig()
+        let login = SMBLogin.test(host: "nas.invalid", connectTimeout: .milliseconds(100))
+        let first = try rig.read(file(login, share: "first"))
+        let second = try rig.read(file(login, share: "second"))
+        for _ in 0..<2 { try rig.wait() }
+        #expect(await error(of: first) == .timedOut)
+        #expect(!second.isFinished)
+        for _ in 0..<2 { try rig.wait() }
+        #expect(await error(of: second) == .timedOut)
+        #expect(!rig.driver.isBusy)
+    }
+
     @Test("ending the driver ends its reads")
     func end() async throws {
         let rig = Rig()

@@ -7,7 +7,7 @@
 struct SMBDeadlines {
     /// The server has to have answered the oldest open request, or be connected.
     var answer = Double.infinity
-    /// The caller of a read has waited for as long as it wants to.
+    /// A read has waited for too long on a connection that delivers nothing.
     var read = Double.infinity
     /// The connection goes to somebody else.
     var turn = Double.infinity

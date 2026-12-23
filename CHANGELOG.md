@@ -3,6 +3,14 @@
 All notable changes to this project are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `SMBConfiguration.readTimeout` counts only while the connection delivers
+  nothing. Reads that wait behind many others on a slow connection finish
+  instead of throwing `timedOut`.
+
 ## [1.0.0] - 2026-12-23
 
 ### Added

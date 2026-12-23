@@ -113,6 +113,9 @@ final class SMBMediaDriver {
     private var order = SMBReadOrder()
     /// When the latest READ was sent that this connection has answered.
     private var lastAnswered: Double?
+    /// When bytes of a file last arrived. Outlives the connection: otherwise all
+    /// who have been in line for long would run out of time when it is lost.
+    private var lastDelivery = -Double.infinity
     /// Whether the turn has seen a READ.
     private var hasRead = false
     /// The turn is over. Nothing more is sent, and the last answer to what is on
@@ -199,7 +202,7 @@ final class SMBMediaDriver {
             for read in sent { result.answer = min(result.answer, read.reply.start + patience(with: read)) }
             if !isHandingOver { result.turn = turnEnd }
         }
-        for block in unanswered { result.read = min(result.read, Self.expiry(of: block)) }
+        for block in unanswered { result.read = min(result.read, expiry(of: block)) }
         if let idleSince { result.idle = endsWhenIdle ? idleSince : idleSince + idleTimeout }
         return result
     }
@@ -209,8 +212,12 @@ final class SMBMediaDriver {
         (pending + sent.map(\.block)).filter { !$0.read.isFinished }
     }
 
-    private static func expiry(of block: SMBBlock) -> Double {
-        block.queued + block.tree.login.configuration.readTimeout.seconds
+    /// Being in line does not count while bytes arrive, whoever they are for:
+    /// what has waited for long goes first, so everybody's turn comes. A READ or
+    /// an OPEN that hangs while others are answered has a deadline of its own,
+    /// and a retry at most, see ``SMBReadRetry``.
+    private func expiry(of block: SMBBlock) -> Double {
+        max(block.queued, lastDelivery) + block.tree.login.configuration.readTimeout.seconds
     }
 
     /// How long the answer to a READ may take.
@@ -244,7 +251,7 @@ final class SMBMediaDriver {
             throw SMBError(.timedOut)
         }
         if due.read <= now {
-            for block in unanswered where Self.expiry(of: block) <= now { block.read.fail(SMBError(.timedOut)) }
+            for block in unanswered where expiry(of: block) <= now { block.read.fail(SMBError(.timedOut)) }
         }
         if due.idle <= now {
             log.log(.info, "[SMB-MEDIA] disconnected conn=\(connectionLabel) cause=idle")
@@ -447,6 +454,7 @@ final class SMBMediaDriver {
         let count = read.receivedCount
         lastAnswered = max(lastAnswered ?? 0, read.reply.start)
         if count > 0 {
+            lastDelivery = now
             if now - read.reply.start >= 1, let note = slowLog.admit(now: now) {
                 log.log(.info, "[SMB-MEDIA] slow read conn=\(connectionLabel) file=\(block.file.label) "
                     + "offset=\(block.offset) returned=\(count) "

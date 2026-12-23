@@ -28,16 +28,19 @@ public struct SMBConfiguration: Hashable, Sendable {
     /// have answered helps nobody. A person with a phone or a Mac is better
     /// served by hearing of a dead address soon.
     public var connectTimeout: Duration = .seconds(60)
-    /// The time a read may take without getting on.
+    /// How long a read waits while the connection delivers nothing.
     ///
     /// 150 seconds on tvOS, 40 elsewhere. A read may have to connect first, and
     /// may be tried once more on a new connection, so this is more than twice
     /// ``connectTimeout`` and ``requestTimeout`` together.
     ///
-    /// For a read of up to 256 KiB this is the time from the call to the last
-    /// byte. Larger reads are sent in blocks of 256 KiB, and each block has this
-    /// time from the moment the one before it was sent. So a read of any size
-    /// can finish on a slow connection, and one that gets nowhere ends.
+    /// The time starts with the call, and anew whenever the connection delivers
+    /// bytes, to this read or to another one. So a read of any size can finish
+    /// on a slow connection, and so can one that waits in line behind many
+    /// others. When nothing arrives any more, all of them end.
+    ///
+    /// A read that is not answered while others are ends sooner, by
+    /// ``requestTimeout``.
     public var readTimeout: Duration = .seconds(150)
     /// Whether opening an ``SMBItem`` also connects and opens the file on the
     /// server, instead of leaving both to the first read. Opening an ``SMBPath``
@@ -54,16 +57,19 @@ public struct SMBConfiguration: Hashable, Sendable {
     /// answered helps nobody. A person with a phone or a Mac is better served by
     /// hearing of a dead address soon.
     public var connectTimeout: Duration = .seconds(10)
-    /// The time a read may take without getting on.
+    /// How long a read waits while the connection delivers nothing.
     ///
     /// 40 seconds, and 150 on tvOS. A read may have to connect first, and may be
     /// tried once more on a new connection, so this is more than twice
     /// ``connectTimeout`` and ``requestTimeout`` together.
     ///
-    /// For a read of up to 256 KiB this is the time from the call to the last
-    /// byte. Larger reads are sent in blocks of 256 KiB, and each block has this
-    /// time from the moment the one before it was sent. So a read of any size
-    /// can finish on a slow connection, and one that gets nowhere ends.
+    /// The time starts with the call, and anew whenever the connection delivers
+    /// bytes, to this read or to another one. So a read of any size can finish
+    /// on a slow connection, and so can one that waits in line behind many
+    /// others. When nothing arrives any more, all of them end.
+    ///
+    /// A read that is not answered while others are ends sooner, by
+    /// ``requestTimeout``.
     public var readTimeout: Duration = .seconds(40)
     /// Whether opening an ``SMBItem`` also connects and opens the file on the
     /// server, instead of leaving both to the first read. Opening an ``SMBPath``

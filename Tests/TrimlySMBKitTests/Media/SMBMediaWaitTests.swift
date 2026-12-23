@@ -199,6 +199,59 @@ struct SMBMediaWaitTests {
         #expect(try await server.counts()["NEGOTIATE"] == 1)
     }
 
+    /// 48 blocks at 2 MB/s take 6 s, three times what each may wait. A lost
+    /// connection must not count against those that are still in line either.
+    @Test("a read in line does not time out while others are answered", arguments: [false, true])
+    func overload(losesConnection: Bool) async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client { $0.readTimeout = .seconds(2) }
+        try await client.open(known: "first.mov").prepare()
+        _ = try await server.send("rate 2")
+        let started = ContinuousClock.now
+        let reads = (0..<48).map { index in
+            Ending.of { () throws(SMBError) in
+                _ = try await client.open(known: "\(index).mov").read(0..<256 << 10)
+            }
+        }
+        if losesConnection {
+            try await Task.sleep(for: .seconds(3))
+            _ = try await server.send("drop")
+        }
+        for read in reads { #expect(await read.value.error == nil) }
+        #expect(since(started) > .seconds(4), "the link was too fast to keep anybody waiting")
+        #expect(try await server.counts()["NEGOTIATE"] == (losesConnection ? 2 : 1))
+    }
+
+    /// By then the reads have been in line for longer than they may wait on a
+    /// silent server.
+    @Test("a server that falls silent ends the reads in line after the read timeout")
+    func silenceAfterOverload() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client { $0.readTimeout = .seconds(2) }
+        try await client.open(known: "first.mov").prepare()
+        _ = try await server.send("rate 2")
+        let reads = (0..<48).map { index in
+            Ending.of { () throws(SMBError) in
+                _ = try await client.open(known: "\(index).mov").read(0..<256 << 10)
+            }
+        }
+        try await Task.sleep(for: .seconds(3))
+        let silent = ContinuousClock.now
+        _ = try await server.send("mute")
+        var ends: [Ending] = []
+        for read in reads { ends.append(await read.value) }
+        let failed = ends.filter { $0.error != nil }
+        #expect(failed.count > 8 && failed.count < 48)
+        for ending in failed {
+            #expect(ending.error == SMBError(.timedOut))
+            // The last answer may have come a little before the silence.
+            #expect(ending.time - silent > .seconds(1.5) && ending.time - silent < .seconds(10))
+        }
+        #expect(try await server.counts()["NEGOTIATE"] == 1)
+    }
+
     /// The first share's file stays open and quiet, so nothing but time ends its
     /// turn.
     @Test("a silent share gives its connection away after a moment")
