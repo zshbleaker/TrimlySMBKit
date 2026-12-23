@@ -3,7 +3,7 @@
 All notable changes to this project are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.2.2] - 2026-12-23
 
 ### Changed
 
@@ -114,6 +114,8 @@ All notable changes to this project are written down here. The format follows
 - `smbprobe`, `Examples/ProbeApp`, a fake SMB server for tests and benchmark
   scripts.
 
+[1.2.2]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.2.2
+[1.2.1]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.2.1
 [1.2.0]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.2.0
 [1.1.0]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.1.0
 [1.0.2]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.0.2
