@@ -68,6 +68,8 @@ final class SMBMediaDriver {
     private struct Sent {
         var block: SMBBlock
         let handle: OpaquePointer
+        /// No other READ was out when it was sent.
+        let foundLinkEmpty: Bool
         let reply = SMBReply()
 
         /// The bytes that came, 0 at the end of the file and after a failure.
@@ -99,7 +101,7 @@ final class SMBMediaDriver {
     // What is open on it.
     private var handles: [UUID: OpaquePointer] = [:]
     /// Files whose OPEN waits for its answer.
-    private var opening: [(file: SMBMediaFile, reply: SMBReply)] = []
+    private var opening: [(file: SMBMediaFile, reply: SMBReply, foundLinkEmpty: Bool)] = []
     /// Files that are closed, but not on the server.
     private var closing: Set<UUID> = []
     /// CLOSEs that wait for their answer.
@@ -442,6 +444,9 @@ final class SMBMediaDriver {
             answered.append(read)
             return true
         }
+        for read in answered where read.foundLinkEmpty && read.receivedCount > 0 {
+            window.answered(after: now - read.reply.start, bytes: read.receivedCount)
+        }
         if !answered.isEmpty {
             window.delivered(answered.reduce(0) { $0 + $1.receivedCount }, at: now, isIdle: sent.isEmpty)
         }
@@ -491,19 +496,22 @@ final class SMBMediaDriver {
     private func takeOpens(at now: Double) throws(SMBError) {
         let answered = opening.filter { $0.reply.status != nil && $0.reply.failure != .connection }
         opening.removeAll { open in answered.contains { $0.reply === open.reply } }
-        for (file, reply) in answered { try takeOpen(of: file, reply, at: now) }
+        for open in answered {
+            // A refusal takes a round trip like any other answer.
+            if open.foundLinkEmpty { window.answered(after: now - open.reply.start, bytes: 0) }
+            try takeOpen(of: open.file, open.reply)
+        }
         // As in `takeReads`.
         if opening.contains(where: { $0.reply.status != nil }) { throw SMBError(.connectionLost) }
     }
 
-    private func takeOpen(of file: SMBMediaFile, _ reply: SMBReply, at now: Double) throws(SMBError) {
+    private func takeOpen(of file: SMBMediaFile, _ reply: SMBReply) throws(SMBError) {
         if let created = reply.created {
             guard let pointer = context?.pointer, let handle = SMBCreate.handle(from: created, on: pointer) else {
                 throw SMBError(.connectionLost)
             }
             handles[file.id] = handle
             file.item = SMBItem(path: file.path, created)
-            window.opened(seconds: now - reply.start)
             file.readWindow = window.limit
             return
         }
@@ -582,7 +590,9 @@ final class SMBMediaDriver {
             guard sent.reduce(0, { $0 + $1.block.count }) < window.limit else { break }
 
             order.sent(priority, bytes: size, playerWaits: candidates.contains { pending[$0].priority == .playback })
-            let read = Sent(block: pending[index].removeFirst(size, at: now), handle: handle)
+            let read = Sent(
+                block: pending[index].removeFirst(size, at: now), handle: handle, foundLinkEmpty: sent.isEmpty
+            )
             if pending[index].count == 0 { pending.remove(at: index) }
             sent.append(read)
             window.sent(at: now)
@@ -601,7 +611,7 @@ final class SMBMediaDriver {
 
     private func open(_ file: SMBMediaFile, on context: UnsafeMutablePointer<smb2_context>) throws(SMBError) {
         let reply = SMBReply()
-        opening.append((file, reply))
+        opening.append((file, reply, foundLinkEmpty: sent.isEmpty))
         guard SMBCreate.openFile(at: file.path, on: context, reply: reply) == 0 else { throw SMBError(.connectionLost) }
     }
 

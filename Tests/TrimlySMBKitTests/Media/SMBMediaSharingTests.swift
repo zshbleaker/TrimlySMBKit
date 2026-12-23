@@ -165,6 +165,21 @@ struct SMBMediaSharingTests {
         return (max(clients, try await server.clientCount()), try await server.counts())
     }
 
+    // MARK: The window
+
+    /// The OPEN is the first to tell the round trip, and here it took a second.
+    /// Each range starts on an empty link and tells it again.
+    @Test("a file that opened late is read with the same window as any other", arguments: ["clip.mov", "late.mov"])
+    func windowAfterALateOpen(name: String) async throws {
+        let server = try await FakeServer.start(arguments: ["--rtt", "4"])
+        defer { server.stop() }
+        let file = try await server.client().open(known: name)
+        try await file.prepare()
+        _ = try await server.send("rate 5")
+        for index in 0..<8 { try await file.expectContent(at: Int64(index << 20), count: 1 << 20) } // 1.7 s
+        #expect(file.readWindow == 512 << 10)
+    }
+
     // MARK: Priorities
 
     /// Strictly by priority, a thumbnail waited 3 s for every round of its reads.

@@ -12,6 +12,7 @@ like the rest and then misbehave when they are read, as a file or as a folder:
     stuck*    READs and QUERY_DIRECTORYs are never answered, other requests are
     hangup*   a READ or QUERY_DIRECTORY closes the client's connection
     short*    a READ returns 100000 bytes at most, however many were asked for
+    late*     opens a second late, as if a disk had to spin up first
     missing*  does not exist
     media*    is a folder of 20 files, clip 00.mov to clip 19.mov, as large as any
               file outside the tree
@@ -336,6 +337,7 @@ class Server:
                 self.opened.append(name)
             status, found = self.find(state["share"], name, struct.unpack_from("<I", body, 40)[0])
             state["file"] = None
+            state["delay"] = name.rpartition("\\")[2].startswith("late")
             if status:
                 return status, symlink_error("root.mov") if status == STOPPED_ON_SYMLINK else ERROR
             with self.lock:
@@ -475,6 +477,7 @@ class Server:
                         header = struct.pack("<4sHHIHHIIQIIQ16s", b"\xfeSMB", 64, charge, status, command,
                                              max(charge, min(credits, 512), 1), 1, 0, message, 0xFEFF, 1, 1, b"")
                         head = struct.pack(">I", 64 + len(body) + length) + header + body
+                        ready += state.pop("delay", 0)
                         replies.put((ready, head, offset, length, content, length or command == 14))
                     packet = packet[following:] if following else b""
         except OSError:
