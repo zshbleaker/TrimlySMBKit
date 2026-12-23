@@ -3,7 +3,7 @@
 All notable changes to this project are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.2.1] - 2026-12-23
 
 ### Added
 
@@ -29,8 +29,8 @@ All notable changes to this project are written down here. The format follows
 - Reads finish on a link that needs longer than
   `SMBConfiguration.requestTimeout` for 256 KiB, which is below about 32 KB/s by
   default. They threw `timedOut` after two attempts although bytes kept coming.
-  Such a link now gets requests of 64 KiB, one at a time for each file. Nothing changes on
-  faster links.
+  Such a link now gets requests of 64 KiB, one at a time for each file. Nothing
+  changes on faster links.
 - Idle connections for listings and attributes are closed after
   `SMBConnectionPool.idleTimeout` also while the client works on another share.
   Until now a long listing, or a line that was never empty, kept all of them.
