@@ -99,7 +99,7 @@ finding servers. `Snippets/PlayWithAVPlayer.swift` plays a file with
 
 ## Requirements
 
-- iOS 26, macOS 26, tvOS 26 or visionOS 26.
+- iOS 18, macOS 15, tvOS 18 or visionOS 2, or later.
 - A Swift 6.2 toolchain or later.
 - In the app's `Info.plist`, `NSLocalNetworkUsageDescription` to reach a server
   on the local network, and `_smb._tcp` under `NSBonjourServices` to find
@@ -129,7 +129,7 @@ import PackageDescription
 
 let package = Package(
     name: "MyTool",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v15)],
     dependencies: [
         .package(url: "https://github.com/zshbleaker/TrimlySMBKit", from: "1.0.0"),
     ],
@@ -203,7 +203,7 @@ The tests run on macOS, against a fake server on loopback that needs `python3`
 TrimlySMBKit uses [libsmb2](https://github.com/sahlberg/libsmb2), which is
 licensed under the LGPL, version 2.1 or later. It builds one exact version of a
 fork, the tag
-[7.0.0-trimly.2 of zshbleaker/libsmb2](https://github.com/zshbleaker/libsmb2/tree/7.0.0-trimly.2),
+[7.0.0-trimly.3 of zshbleaker/libsmb2](https://github.com/zshbleaker/libsmb2/tree/7.0.0-trimly.3),
 which adds a Swift package manifest and a few changes to connecting and to
 opening files. The licence text is in that repository.
 

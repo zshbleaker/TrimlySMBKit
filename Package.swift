@@ -11,7 +11,7 @@ let swiftSettings: [SwiftSetting] = [
 
 let package = Package(
     name: "TrimlySMBKit",
-    platforms: [.macOS(.v26), .iOS(.v26), .tvOS(.v26), .visionOS(.v26)],
+    platforms: [.macOS(.v15), .iOS(.v18), .tvOS(.v18), .visionOS(.v2)],
     products: [
         // Dynamic, with libsmb2 inside. Whoever has an app can replace it with one
         // built from changed sources, which the LGPL of libsmb2 asks for.
@@ -20,7 +20,7 @@ let package = Package(
     dependencies: [
         // An exact version: the fork carries fixes the library depends on, and
         // the library reads private fields of libsmb2.
-        .package(url: "https://github.com/zshbleaker/libsmb2", exact: "7.0.0-trimly.2"),
+        .package(url: "https://github.com/zshbleaker/libsmb2", exact: "7.0.0-trimly.3"),
     ],
     targets: [
         .target(

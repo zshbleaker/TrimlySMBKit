@@ -1,13 +1,13 @@
 {
-  "originHash" : "b124f1c8dc1018a9d37e58d9c3cc1f95641a0f7f4999775daef717245b2fecfb",
+  "originHash" : "b70a8170eadc42a701367d3b7a5d6babc2475439e1fac29e864e2dd8c7f8cfb5",
   "pins" : [
     {
       "identity" : "libsmb2",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/zshbleaker/libsmb2",
       "state" : {
-        "revision" : "95395553d659aa60b023f85b8275e460dfc6e7e5",
-        "version" : "7.0.0-trimly.2"
+        "revision" : "aa02c5b0a7cc3035851fb6e3d44b43bd982ed2bc",
+        "version" : "7.0.0-trimly.3"
       }
     }
   ],

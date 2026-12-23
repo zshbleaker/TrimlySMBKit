@@ -3,6 +3,13 @@
 All notable changes to this project are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The package runs on iOS 18, macOS 15, tvOS 18 and visionOS 2 and later. Until
+  now it asked for version 26 of each. Nothing else changes.
+
 ## [1.2.1] - 2026-12-23
 
 ### Added
