@@ -87,6 +87,10 @@ public struct SMBConfiguration: Hashable, Sendable {
     /// other reads, one that is not answered is given twice this time, before the
     /// connection is replaced for all of them.
     ///
+    /// A read is cut into requests of 256 KiB, and into ones of 64 KiB on a link
+    /// that has turned out too slow to bring that much in this time. So the
+    /// default is enough for links from about 16 KB/s on.
+    ///
     /// Listings and attributes have this time from the last sign of life: it
     /// starts anew whenever a part of the answer arrives. So a long folder can be
     /// listed over a slow link, and one that gets stuck halfway ends.

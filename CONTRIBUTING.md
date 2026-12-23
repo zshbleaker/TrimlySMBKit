@@ -120,7 +120,10 @@ offsets, status codes and durations. Messages that can repeat go through
 - What the first CREATE of an `SMBFile` answered is its version. Every later one
   is compared with it before a READ goes out on the new handle, see
   `SMBMediaFile.isStillTheSame`. Bytes of two versions never leave one `SMBFile`.
-- A part of a read that was sent is repeated at most once. A refused login is
+- The time for a READ is never extended because bytes arrive: they may be those
+  of another file. A slow link gets smaller READs instead, see `SMBReadSize`.
+- A part of a read that was sent is repeated at most once, also when it is
+  repeated in smaller parts. A refused login is
   not repeated at all.
 - A symbolic link is not followed. `smb2_open_async` would follow it, and it
   keeps the size in the server's answer to itself. So files are opened with a

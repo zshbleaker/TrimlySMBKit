@@ -19,6 +19,11 @@ All notable changes to this project are written down here. The format follows
   first opening before anything is read, and when they differ, this and every
   later read of the file throws `fileChanged`. That includes a file that has grown
   because it is still being written. Other files on the connection go on.
+- Reads finish on a link that needs longer than
+  `SMBConfiguration.requestTimeout` for 256 KiB, which is below about 32 KB/s by
+  default. They threw `timedOut` after two attempts although bytes kept coming.
+  Such a link now gets requests of 64 KiB, two at a time. Nothing changes on
+  faster links.
 
 ## [1.2.0] - 2026-12-23
 

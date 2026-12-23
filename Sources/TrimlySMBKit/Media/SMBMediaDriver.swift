@@ -113,6 +113,8 @@ final class SMBMediaDriver {
     private var sent: [Sent] = []
     private var window = SMBReadWindow()
     private var order = SMBReadOrder()
+    /// Outlives the connection: a link that is too slow may be why it was lost.
+    private var readSize = SMBReadSize()
     /// When the latest READ was sent that this connection has answered.
     private var lastAnswered: Double?
     /// When bytes of a file last arrived. Outlives the connection: otherwise all
@@ -249,6 +251,7 @@ final class SMBMediaDriver {
                 // Otherwise the loss of the connection counts as the first.
                 let limit = sent[index].block.tree.login.configuration.requestTimeout.seconds
                 if patience(with: sent[index]) > limit { sent[index].block.isRetry = true }
+                readSize.expired(sent[index].block.count)
             }
             throw SMBError(.timedOut)
         }
@@ -450,7 +453,13 @@ final class SMBMediaDriver {
         if !answered.isEmpty {
             window.delivered(answered.reduce(0) { $0 + $1.receivedCount }, at: now, isIdle: sent.isEmpty)
         }
-        for read in answered { take(read, at: now) }
+        for read in answered {
+            readSize.answered(
+                after: now - read.reply.start, count: read.receivedCount, alone: read.foundLinkEmpty,
+                timeout: read.block.tree.login.configuration.requestTimeout.seconds
+            )
+            take(read, at: now)
+        }
         if sent.contains(where: { $0.reply.status != nil }) { throw SMBError(.connectionLost) }
     }
 
@@ -584,14 +593,15 @@ final class SMBMediaDriver {
             let credits = Int(pointer.pointee.credits)
             guard credits > 0 else { break }
             let size = min(
-                pending[index].count, SMBBlock.maximumCount, Int(smb2_get_max_read_size(pointer)), credits * 65_536
+                pending[index].count, readSize.limit, Int(smb2_get_max_read_size(pointer)), credits * 65_536
             )
             guard size > 0 else { throw SMBError(.connectionLost) }
             // Any room is enough for a whole block. Cut to what there is, a long
             // stream among small reads would end up in ever smaller pieces, which
             // never grow together again. Waiting for room for all of it would
             // leave the link idle.
-            guard sent.reduce(0, { $0 + $1.block.count }) < window.limit else { break }
+            let outstanding = sent.reduce(0) { $0 + $1.block.count }
+            guard outstanding < window.limit, readSize.admits(size, beside: outstanding) else { break }
 
             order.sent(priority, bytes: size, beside: Set(candidates.map { pending[$0].priority }))
             let read = Sent(

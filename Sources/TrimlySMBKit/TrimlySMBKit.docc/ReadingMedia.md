@@ -9,7 +9,7 @@ connection is fast when several requests are on their way at once. The library
 does that in three ways:
 
 - One ``SMBFile/read(_:priority:)`` of a large range is cut into blocks of
-  256 KiB that travel together.
+  256 KiB that travel together. On a very slow link the blocks are smaller.
 - ``SMBFile/chunks(in:chunkSize:priority:)`` asks for the next chunks while you
   use the last one.
 - Reads you start at the same time, on one file or many, share the connection.

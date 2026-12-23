@@ -114,10 +114,6 @@ final class SMBRead: Sendable {
 
 /// A part of a read that waits to be sent, or is on its way.
 struct SMBBlock {
-    /// The most that one READ asks for. Small enough for others to get in
-    /// between, and for a slow link to answer in time.
-    static let maximumCount = SMBReadWindow.quantum
-
     let read: SMBRead
     private(set) var offset: Int64
     private(set) var count: Int
@@ -125,6 +121,8 @@ struct SMBBlock {
     private(set) var queued: Double
     /// It has been lost once. The next time ends the read.
     var isRetry = false
+    /// All of it has been asked for before.
+    private var wasSent = false
 
     /// All of a read. It is cut when it is sent, not before.
     init(_ read: SMBRead, at now: Double) {
@@ -141,13 +139,17 @@ struct SMBBlock {
     /// Takes the first `size` bytes off. What remains is a new block, which
     /// starts to wait now, behind everybody of its priority. That way large
     /// reads take turns, and a small one does not wait for all of a large one.
+    ///
+    /// What was lost on its way and is sent again in parts has one retry for all
+    /// of them. What has only waited for a connection has one for each block.
     mutating func removeFirst(_ size: Int, at now: Double) -> SMBBlock {
         var first = self
         first.count = size
         offset += Int64(size)
         count -= size
         queued = now
-        isRetry = false
+        if !wasSent { isRetry = false }
+        first.wasSent = true
         return first
     }
 }
