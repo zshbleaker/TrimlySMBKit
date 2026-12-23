@@ -1,9 +1,42 @@
 # TrimlySMBKit
 
-A read-only SMB client library in Swift for media that stays on a server: for
-players, editors and analysis tools on iOS, macOS, tvOS and visionOS. It is
-built on [libsmb2](#libsmb2). Reads carry a priority, many of them travel at the
-same time, and one bad file does not stop the others.
+A read-only SMB client library in Swift that gets all it can out of a limited
+link. It is for media that stays on a server: players, editors and analysis
+tools on iOS, macOS, tvOS and visionOS, often on Wi-Fi or further from the
+server than that. It keeps the link full, sends what is urgent first, and one
+bad file does not stop the others. It is built on [libsmb2](#libsmb2).
+
+## Using the whole link
+
+A client that asks for one piece, waits for it and then asks for the next leaves
+the link idle for a round trip every time. TrimlySMBKit does not wait:
+
+- **Many requests at once.** A large read is cut into blocks of 256 KiB that
+  travel together, and reads of several files on one share go over the same
+  connection.
+- **A window that sizes itself.** How many bytes are on their way follows the
+  round trip and the rate measured on the connection, from 256 KiB to 8 MiB.
+  Too few would leave the link idle; too many would make an urgent read wait in
+  a long queue, so it stays within about a second of what the link carries.
+- **Read-ahead.** `SMBFile.chunks` asks for the next chunks while you use the
+  last one. A caller that schedules its own reads can ask `SMBFile.readWindow`
+  how much to keep out.
+- **Priorities.** A full link has to be shared. What a player is waiting for
+  goes first, thumbnails and analysis still get through, and a read that has
+  waited for 3 seconds goes next whatever its priority.
+
+Reading one file from start to end, against the fake server of the tests with
+its rate capped and a round trip added:
+
+| Link rate | Added round trip | Throughput |
+| --- | --- | --- |
+| 110 MB/s | 2 ms | 109 MB/s |
+| 20 MB/s | 10 ms | 20.0 MB/s |
+| 5 MB/s | 30 ms | 5.0 MB/s |
+
+That is loopback with no packet loss, so it says how the library uses a link and
+not how fast your server or your Wi-Fi is. `Tools/bench.sh` runs it again;
+[Measuring](#measuring) is about real servers.
 
 ## Quick start
 
@@ -48,10 +81,6 @@ finding servers. `Snippets/PlayWithAVPlayer.swift` plays a file with
 - **Connections.** Opened when needed, kept, and replaced when they die. Files
   are read on connections of their own, so a folder that hangs does not stop a
   playing file.
-- **Pipelining.** Several requests are on their way at once, as many bytes as the
-  round trip and the speed of the link call for.
-- **Priorities.** What a player is waiting for goes before thumbnails and
-  analysis, without stopping them.
 - **Retries.** A read goes on over a new connection after the old one is lost.
 - **Isolation.** A damaged or locked file ends the read that ran into it, and
   nothing else.
