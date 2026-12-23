@@ -2,7 +2,8 @@ import Synchronization
 
 /// The connections that read files, and what their clients have in common: how
 /// many connections they may open to one server together, how long an idle one is
-/// kept, and where they log.
+/// kept, and where they log. The last two hold for their connections for listings
+/// and attributes as well.
 ///
 /// Clients use ``shared`` unless they are given a pool of their own. They share
 /// limits, never a login: two clients keep separate connections even when they
@@ -32,7 +33,9 @@ public final class SMBConnectionPool: Sendable {
     /// A server is a host as written and a port, so a server that is addressed by
     /// two names counts twice.
     public let maximumConnectionsPerServer: Int
-    /// How long a connection without an open file is kept for the next read.
+    /// How long a connection that nothing uses is kept: one that reads files after
+    /// its last file is closed, and one for listings and attributes after its last
+    /// request. Each has its own time, whatever the others do.
     public let idleTimeout: Duration
     /// Where the clients of this pool write what they do.
     public let log: SMBLog

@@ -21,9 +21,10 @@ than that take turns, and every turn costs a new login.
 ``SMBConnectionPool/shared`` serves all clients that are not given a pool of
 their own.
 
-A connection for files that has no open file is closed after
-``SMBConnectionPool/idleTimeout``. Connections for listings are kept as long as
-their client.
+A connection that nothing uses is closed after ``SMBConnectionPool/idleTimeout``,
+45 seconds by default: one for files when it has had no open file for that long,
+one for listings and attributes when it has had no request. The next request
+connects again.
 
 ## When a connection is lost
 

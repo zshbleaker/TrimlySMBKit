@@ -5,6 +5,12 @@ All notable changes to this project are written down here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Connections for listings and attributes are closed after
+  `SMBConnectionPool.idleTimeout`, like those for files. They were kept for as
+  long as their client, one for each share that had ever been listed.
+
 ### Fixed
 
 - `SMBConfiguration.readTimeout` counts only while the connection delivers

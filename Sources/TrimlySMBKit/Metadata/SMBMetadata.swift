@@ -20,8 +20,19 @@ actor SMBMetadata {
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     nonisolated let login: SMBLogin
+
+    private struct Connection {
+        let context: SMBContext
+        /// When the last request on it ended.
+        var used = SMBClock.now
+    }
+
     /// Share name → connection.
-    private var connections: [String: SMBContext] = [:]
+    private var connections: [String: Connection] = [:]
+    /// How long a connection without a request is kept, in seconds.
+    private let idleTimeout: Double
+    /// A look at who is idle has been arranged.
+    private var willCloseIdle = false
     /// Whether anybody still waits for the request that is running.
     private var isWanted: () -> Bool = { true }
     private let line = Mutex(Line())
@@ -47,9 +58,13 @@ actor SMBMetadata {
         var wakeup: SMBWakeup?
     }
 
-    init(_ login: SMBLogin) {
+    init(_ login: SMBLogin, idleTimeout: Duration) {
         self.login = login
+        self.idleTimeout = min(idleTimeout, Self.longest).seconds
     }
+
+    /// A year. `Task.sleep` traps on the longest durations.
+    private static let longest = Duration.seconds(365 * 86_400)
 
     // MARK: The line
 
@@ -79,11 +94,8 @@ actor SMBMetadata {
         startWork()
         // The time for the one request ahead that may be connecting, and anew
         // whenever a server is heard of: a long listing ahead is no reason to give
-        // up, a server that is silent is. At most a year, because `Task.sleep`
-        // traps on the longest durations.
-        let limit = min(
-            login.configuration.connectTimeout + login.configuration.requestTimeout, .seconds(365 * 86_400)
-        )
+        // up, a server that is silent is.
+        let limit = min(login.configuration.connectTimeout + login.configuration.requestTimeout, Self.longest)
         let timeout = Task {
             var left = limit
             while left > .zero {
@@ -131,6 +143,31 @@ actor SMBMetadata {
             return line.reconnects || line.retires
         }
         if drops || login.isClosed { connections.removeAll() }
+        closeIdle()
+    }
+
+    /// Drops each connection that has been idle for too long, and arranges to
+    /// look again when the next one will have been.
+    ///
+    /// There is one such look ahead at most, and none without a connection. It
+    /// comes on the queue, so never during a request, and does not keep a client
+    /// that nobody else keeps.
+    private func closeIdle() {
+        // Whoever is in line may want any of them. `work()` ends here again.
+        guard !line.withLock({ $0.isWorking }) else { return }
+        let now = SMBClock.now
+        for (share, connection) in connections where now - connection.used >= idleTimeout {
+            connections[share] = nil
+            login.log.log(.info, "[SMB-METADATA] disconnected conn=\(connection.context.label) cause=idle")
+        }
+        guard !willCloseIdle, let next = connections.values.map(\.used).min() else { return }
+        willCloseIdle = true
+        queue.asyncAfter(deadline: .now() + (next + idleTimeout - now)) { [weak self] in
+            self?.assumeIsolated {
+                $0.willCloseIdle = false
+                $0.closeIdle()
+            }
+        }
     }
 
     private func next() -> Request? {
@@ -164,7 +201,8 @@ actor SMBMetadata {
         wake()
     }
 
-    /// Drops the connections as soon as no request needs them.
+    /// Drops the connections as soon as no request needs them, without waiting
+    /// for the idle timeout.
     nonisolated func closeIdleConnections() {
         line.withLock { $0.retires = true }
         startWork()
@@ -187,6 +225,7 @@ actor SMBMetadata {
         on share: String, while isWanted: () -> Bool,
         _ operation: (SMBContext) throws(SMBError) -> Value
     ) throws(SMBError) -> Value {
+        defer { connections[share]?.used = SMBClock.now }
         var isRetry = false
         while true {
             do throws(SMBError) {
@@ -206,9 +245,9 @@ actor SMBMetadata {
 
     private func connection(to share: String) throws(SMBError) -> SMBContext {
         if takeReconnect() { connections.removeAll() }
-        if let existing = connections[share] { return existing }
+        if let existing = connections[share] { return existing.context }
         let connection = try connect(to: share)
-        connections[share] = connection
+        connections[share] = Connection(context: connection)
         return connection
     }
 

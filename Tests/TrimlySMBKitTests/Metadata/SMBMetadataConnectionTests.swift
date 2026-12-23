@@ -170,6 +170,74 @@ struct SMBMetadataConnectionTests {
         #expect(try await client.items(in: "share/empty").isEmpty)
     }
 
+    // MARK: Idle connections
+
+    @Test("connections for metadata end after the idle timeout, and the next request makes a new one")
+    func idle() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client(pool: SMBConnectionPool(idleTimeout: .milliseconds(500), log: .disabled))
+        let file = try await client.open("share/clip.mov")
+        _ = try await client.shares()
+        for share in ["one", "two", "share"] { _ = try await client.items(in: SMBPath(share: share)) }
+        let used = ContinuousClock.now
+        try await waitUntil { try await server.clientCount() == 1 }
+        #expect(ContinuousClock.now - used > .milliseconds(400) && ContinuousClock.now - used < .seconds(10))
+        _ = try await server.send("reset")
+        try await file.expectContent(at: 0, count: 100)
+        #expect(try await server.counts()["NEGOTIATE"] == nil, "the file's connection was closed")
+        #expect(try await client.items(in: "share/folder").count == 9)
+        #expect(try await server.counts()["NEGOTIATE"] == 1)
+        try await waitUntil { try await server.clientCount() == 1 }
+    }
+
+    @Test("a share that is in use does not keep the connections of others")
+    func idleBesideABusyOne() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client(pool: SMBConnectionPool(idleTimeout: .seconds(1.5), log: .disabled))
+        _ = try await client.items(in: "share/empty")
+        _ = try await client.items(in: "other/empty")
+        try await waitUntil {
+            _ = try await client.items(in: "share/empty")
+            return try await server.clientCount() == 1
+        }
+        _ = try await client.items(in: "share/empty")
+        #expect(try await server.counts()["NEGOTIATE"] == 2, "the connection in use was closed")
+    }
+
+    /// The idle time begins when a request ends.
+    @Test("a listing that outlasts the idle timeout keeps its connection for the next in line")
+    func notIdle() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client(pool: SMBConnectionPool(idleTimeout: .milliseconds(300), log: .disabled))
+        _ = try await server.send("rtt 200")
+        let listing = Task { try await client.items(in: "share/large") }
+        try await waitUntil { try await server.counts()["CREATE"] == 1 }
+        let waiting = Task { try await client.items(in: "share/empty") }
+        try await waitUntil { client.metadata.waitingCount == 1 }
+        #expect(try await listing.value.count == 2_000)
+        #expect(try await waiting.value.isEmpty)
+        #expect(try await server.counts()["NEGOTIATE"] == 1)
+    }
+
+    @Test("waiting for the idle timeout does not keep a client")
+    func released() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        weak var metadata: SMBMetadata?
+        do {
+            let client = server.client()
+            _ = try await client.items(in: "share/empty")
+            metadata = client.metadata
+        }
+        let started = ContinuousClock.now
+        try await waitUntil { metadata == nil }
+        try await waitUntil { try await server.clientCount() == 0 }
+        #expect(ContinuousClock.now - started < .seconds(20), "waited for the 45 s")
+    }
+
     // MARK: Silence
 
     @Test("a folder that never answers times out twice and leaves nothing behind")
@@ -288,7 +356,7 @@ struct SMBMetadataConnectionTests {
     func endlessTimeouts() async throws {
         let server = try await FakeServer.start()
         defer { server.stop() }
-        let client = server.client {
+        let client = server.client(pool: SMBConnectionPool(idleTimeout: .seconds(Int64.max), log: .disabled)) {
             $0.connectTimeout = .seconds(Int64.max)
             $0.requestTimeout = .seconds(Int64.max)
         }

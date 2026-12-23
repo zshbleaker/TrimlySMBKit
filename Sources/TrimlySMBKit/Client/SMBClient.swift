@@ -39,7 +39,8 @@
 /// A listing or query whose task is cancelled throws ``SMBError/Code/cancelled``
 /// at once. If it is already on its way, its exchange with the server is
 /// finished in the background, which keeps the connection, and the next one
-/// waits for that, for ``SMBConfiguration/requestTimeout`` at most. For reading, see ``SMBFile/read(_:priority:)``.
+/// waits for that, for ``SMBConfiguration/requestTimeout`` at most. For reading,
+/// see ``SMBFile/read(_:priority:)``.
 ///
 /// ## Closing
 ///
@@ -71,7 +72,7 @@ public final class SMBClient: Sendable {
         login = SMBLogin(
             host: host, port: port, credentials: credentials, configuration: configuration, log: pool.log
         )
-        metadata = SMBMetadata(login)
+        metadata = SMBMetadata(login, idleTimeout: pool.idleTimeout)
     }
 
     deinit { close() }
@@ -239,10 +240,9 @@ public final class SMBClient: Sendable {
     ///
     /// While requests are running or waiting, this happens after the last of
     /// them. A connection with open files counts as used and is kept until they
-    /// are closed. Without this, connections for listings and attributes are kept
-    /// for as long as the client, and those for files for
-    /// ``SMBConnectionPool/idleTimeout`` after their last file is closed.
-    /// Returns at once.
+    /// are closed. Without this, a connection is kept for
+    /// ``SMBConnectionPool/idleTimeout`` after its last request, or after its last
+    /// file is closed. Returns at once.
     public func closeIdleConnections() {
         metadata.closeIdleConnections()
         pool.post(.disconnect(login: login.id, whenIdle: true), to: login)

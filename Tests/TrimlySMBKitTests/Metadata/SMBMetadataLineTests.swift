@@ -10,7 +10,7 @@ struct SMBMetadataLineTests {
     private let metadata: SMBMetadata
     private let notes = Notes<String>()
 
-    init() { metadata = SMBMetadata(.test()) }
+    init() { metadata = SMBMetadata(.test(), idleTimeout: .seconds(45)) }
 
     /// A request that notes its name when its turn comes.
     private func enqueue(
@@ -125,7 +125,9 @@ struct SMBMetadataLineTests {
 
     @Test("waiting ends after the connect and request timeouts, without disturbing the request ahead")
     func timedOutInLine() async throws {
-        let metadata = SMBMetadata(.test(connectTimeout: .milliseconds(50), requestTimeout: .milliseconds(100)))
+        let metadata = SMBMetadata(
+            .test(connectTimeout: .milliseconds(50), requestTimeout: .milliseconds(100)), idleTimeout: .seconds(45)
+        )
         let holder = try await hold(metadata)
         let started = ContinuousClock.now
         let waiter = try await enqueue("waiter", on: metadata)
