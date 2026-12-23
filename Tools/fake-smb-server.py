@@ -431,7 +431,8 @@ class Server:
                 self.read_gate.wait(timeout=5)
             time.sleep(max(0, ready - time.perf_counter()))
             try:
-                self.paced_send(client, head, ready)
+                for start in range(0, len(head), 4096):  # a long listing trickles in on a slow link
+                    self.paced_send(client, head[start:start + 4096], ready)
                 sent = 0
                 while sent < length:
                     count = min(65536, length - sent)

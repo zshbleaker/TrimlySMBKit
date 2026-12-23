@@ -41,11 +41,12 @@ their client.
 | Limit | Default | What it covers |
 | --- | --- | --- |
 | ``SMBConfiguration/connectTimeout`` | 10 s, 60 s on tvOS | Name lookup and handshake of one connection |
-| ``SMBConfiguration/requestTimeout`` | 8 s | One request on an open connection. Twice that when the connection is answering others |
+| ``SMBConfiguration/requestTimeout`` | 8 s | One request on an open connection. Twice that for a read when the connection is answering others. For a listing or query, the time without any part of the answer |
 | ``SMBConfiguration/readTimeout`` | 40 s, 150 s on tvOS | How long a read waits while the connection delivers nothing, to it or to others: connecting, opening the file and a retry included. Also opening an ``SMBPath`` |
 
-A listing or query that waits behind others gives up after `connectTimeout`
-plus `requestTimeout`. Reading has no limit on the whole. A large range, or a
+A listing or query that waits behind others gives up when the server has been
+silent for `connectTimeout` plus `requestTimeout`. A long folder takes as long as
+its entries keep coming. Reading has no limit on the whole. A large range, or a
 read behind many others on a slow connection, takes as long as it takes, while
 the connection gets on.
 

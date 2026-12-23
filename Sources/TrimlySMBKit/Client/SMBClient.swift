@@ -19,10 +19,11 @@
 /// and ``item(at:priority:)-(_,SMBPriority)`` run one at a time for each client,
 /// on connections that carry nothing else. Those that wait are taken by
 /// ``SMBPriority``, in the order they came within one, and one that has waited
-/// for 3 seconds goes first. A request that is still waiting for its turn after
+/// for 3 seconds goes first. A request that waits for its turn gives up with
+/// ``SMBError/Code/timedOut`` when the server has been silent for
 /// ``SMBConfiguration/connectTimeout`` and ``SMBConfiguration/requestTimeout``
-/// together gives up with ``SMBError/Code/timedOut``. Once it has its turn, the
-/// connect and the request have those limits of their own.
+/// together. Once it has its turn, the connect and the request have those limits
+/// of their own.
 ///
 /// ## Files
 ///
@@ -38,7 +39,7 @@
 /// A listing or query whose task is cancelled throws ``SMBError/Code/cancelled``
 /// at once. If it is already on its way, its exchange with the server is
 /// finished in the background, which keeps the connection, and the next one
-/// waits for that. For reading, see ``SMBFile/read(_:priority:)``.
+/// waits for that, for ``SMBConfiguration/requestTimeout`` at most. For reading, see ``SMBFile/read(_:priority:)``.
 ///
 /// ## Closing
 ///

@@ -13,6 +13,9 @@ All notable changes to this project are written down here. The format follows
 - A file that opened slowly, from a disk that had to spin up for example, no
   longer leaves its connection with too large a `SMBFile.readWindow`, behind
   which everything urgent had to wait.
+- `SMBConfiguration.requestTimeout` no longer limits a listing as a whole, only
+  the time without any part of the answer. A long folder can be listed over a
+  slow link, and requests that wait behind it do not time out meanwhile.
 
 ## [1.0.0] - 2026-12-23
 

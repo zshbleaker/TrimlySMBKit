@@ -86,6 +86,10 @@ public struct SMBConfiguration: Hashable, Sendable {
     /// default of 8 would drop connections that work. When a connection answers
     /// other reads, one that is not answered is given twice this time, before the
     /// connection is replaced for all of them.
+    ///
+    /// Listings and attributes have this time from the last sign of life: it
+    /// starts anew whenever a part of the answer arrives. So a long folder can be
+    /// listed over a slow link, and one that gets stuck halfway ends.
     public var requestTimeout: Duration = .seconds(8)
 
     public init() {}

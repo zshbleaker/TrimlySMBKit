@@ -181,11 +181,13 @@ final class SMBContext {
     /// Waits until the server has something to say, `wakeup` is signalled or
     /// `deadline` has passed, whichever is first, and lets libsmb2 work. Clear
     /// `wakeup` before looking at what it announces, not after this returns.
+    /// Returns whether the server has sent anything, a part of an answer included.
     ///
     /// A thrown error means that the connection is of no more use, and says why
     /// a connect failed. Look at the replies before believing it: they can
     /// arrive in the same pass that ends the socket.
-    func service(until deadline: Double, or wakeup: SMBWakeup) throws(SMBError) {
+    @discardableResult
+    func service(until deadline: Double, or wakeup: SMBWakeup) throws(SMBError) -> Bool {
         guard let pointer else { throw SMBError(.connectionLost) }
         guard !isUnprotected else { throw SMBError(.unreachable) }
         var count = 0
@@ -201,19 +203,23 @@ final class SMBContext {
         polled.append(pollfd(fd: wakeup.descriptor, events: Int16(POLLIN), revents: 0))
         let limit = min(deadline, next ?? .infinity)
         if poll(&polled, nfds_t(polled.count), SMBClock.pollTimeout(until: limit)) < 0 {
-            if errno == EINTR || errno == EAGAIN { return }
+            if errno == EINTR || errno == EAGAIN { return false }
             throw SMBError(.connectionLost, posixCode: errno)
         }
+        var hasReceived = false
         for socket in polled.dropLast() where socket.revents != 0 {
             nextAddress = nil
             // libsmb2 would ignore it, and the next `poll` return at once again.
             if socket.revents & Int16(POLLNVAL) != 0 { throw SMBError(.connectionLost, posixCode: EBADF) }
+            // It reads all there is, and the end of the stream is a failure.
             if smb2_service_fd(pointer, socket.fd, Int32(socket.revents)) < 0 { throw ended }
+            if socket.revents & Int16(POLLIN) != 0 { hasReceived = true }
         }
         if let next = nextAddress, next <= SMBClock.now {
             nextAddress = nil
             if smb2_service_fd(pointer, -1, 0) < 0 { throw ended }
         }
+        return hasReceived
     }
 
     /// libsmb2 closes the socket itself after a refused login, so the reason may

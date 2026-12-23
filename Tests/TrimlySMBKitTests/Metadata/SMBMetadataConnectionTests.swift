@@ -193,6 +193,82 @@ struct SMBMetadataConnectionTests {
         try await waitUntil { try await server.clientCount() == 8 }
     }
 
+    /// Every reply comes in time, all of them together do not. Nor would the one
+    /// that waits behind them.
+    @Test("a listing of many round trips may take longer than one request")
+    func longListing() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client {
+            $0.connectTimeout = .seconds(1)
+            $0.requestTimeout = .seconds(1.5)
+        }
+        _ = try await client.items(in: "share/empty")
+        _ = try await server.send("reset")
+        _ = try await server.send("rtt 500")
+        let started = ContinuousClock.now
+        let listing = Task { try await client.items(in: "share/large") }
+        try await waitUntil { try await server.counts()["CREATE"] == 1 }
+        let waiting = Task { try await client.item(at: "share/root.mov") }
+        #expect(try await listing.value.count == 2_000)
+        #expect(ContinuousClock.now - started > .seconds(3), "the folder was too quick to show anything")
+        #expect(try await waiting.value.size == 4_096)
+        #expect(try await server.counts()["NEGOTIATE"] == nil)
+    }
+
+    /// 64 KiB at 50 KB/s.
+    @Test("one long reply may take longer than a request, too")
+    func slowReply() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client { $0.requestTimeout = .seconds(1) }
+        _ = try await client.items(in: "share/empty")
+        _ = try await server.send("reset")
+        _ = try await server.send("rate 0.05")
+        #expect(try await client.items(in: "share/large").count == 2_000)
+        #expect(try await server.counts()["NEGOTIATE"] == nil)
+    }
+
+    @Test("a listing that stops halfway times out")
+    func silentHalfway() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client {
+            $0.connectTimeout = .seconds(1)
+            $0.requestTimeout = .seconds(1)
+        }
+        _ = try await client.items(in: "share/empty")
+        _ = try await server.send("reset")
+        _ = try await server.send("rtt 200")
+        let listing = Ending.of { () throws(SMBError) in _ = try await client.items(in: "share/large") }
+        try await waitUntil { try await server.counts()["QUERY_DIRECTORY"] == 3 }
+        let silent = ContinuousClock.now
+        _ = try await server.send("mute")
+        let ending = await listing.value
+        #expect(ending.error == SMBError(.timedOut))
+        // The request, then the connect of the second attempt.
+        #expect(ending.time - silent > .seconds(1.8) && ending.time - silent < .seconds(10))
+    }
+
+    /// The next request must not wait for a folder that nobody wants any more.
+    @Test("a cancelled listing gets no more time than any request")
+    func cancelledListing() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client { $0.requestTimeout = .seconds(1) }
+        _ = try await client.items(in: "share/empty")
+        _ = try await server.send("reset")
+        _ = try await server.send("rtt 400")
+        let listing = Ending.of { () throws(SMBError) in _ = try await client.items(in: "share/large") }
+        try await waitUntil { try await server.counts()["CREATE"] == 1 }
+        listing.cancel()
+        #expect(await listing.value.error == SMBError(.cancelled))
+        #expect(try await client.items(in: "share/empty").isEmpty)
+        let counts = try await server.counts()
+        #expect(counts["NEGOTIATE"] == 1, "the listing was finished")
+        #expect(counts["CREATE"] == 2)
+    }
+
     /// The next in line has waited long enough, and has a time of its own.
     @Test("a connect that timed out is not repeated")
     func silentServer() async throws {

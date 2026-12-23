@@ -22,6 +22,8 @@ actor SMBMetadata {
     nonisolated let login: SMBLogin
     /// Share name → connection.
     private var connections: [String: SMBContext] = [:]
+    /// Whether anybody still waits for the request that is running.
+    private var isWanted: () -> Bool = { true }
     private let line = Mutex(Line())
 
     private struct Request: Sendable {
@@ -39,6 +41,8 @@ actor SMBMetadata {
         var reconnects = false
         /// All connections are to be dropped once the line is empty.
         var retires = false
+        /// When a server last sent something to a running request.
+        var heard = -Double.infinity
         /// Made by the first request that waits for something.
         var wakeup: SMBWakeup?
     }
@@ -61,23 +65,33 @@ actor SMBMetadata {
         guard !Task.isCancelled else { throw SMBError(.cancelled) }
         let answer = SMBAnswer<Value>()
         let id = ObjectIdentifier(answer)
+        let queued = SMBClock.now
         line.withLock {
             $0.waiting.append(Request(id: id, priority: priority) { metadata in
                 answer.give(Result { () throws(SMBError) in
                     guard !metadata.login.isClosed else { throw SMBError(.closed) }
+                    metadata.isWanted = { !answer.isGiven }
+                    defer { metadata.isWanted = { true } }
                     return try work(metadata) { !answer.isGiven }
                 })
             })
         }
         startWork()
-        // The time for the one request ahead that may be connecting. At most a
-        // year, because `Task.sleep` traps on the longest durations.
+        // The time for the one request ahead that may be connecting, and anew
+        // whenever a server is heard of: a long listing ahead is no reason to give
+        // up, a server that is silent is. At most a year, because `Task.sleep`
+        // traps on the longest durations.
         let limit = min(
             login.configuration.connectTimeout + login.configuration.requestTimeout, .seconds(365 * 86_400)
         )
         let timeout = Task {
-            guard (try? await Task.sleep(for: limit, clock: .suspending)) != nil, takeOut(id) != nil else { return }
-            login.log.log(.error, "[SMB-METADATA] timed out in line elapsedMs=\(Int(limit.seconds * 1_000))")
+            var left = limit
+            while left > .zero {
+                guard (try? await Task.sleep(for: left, clock: .suspending)) != nil else { return }
+                left = limit - .seconds(SMBClock.now - max(queued, line.withLock { $0.heard }))
+            }
+            guard takeOut(id) != nil else { return }
+            login.log.log(.error, "[SMB-METADATA] timed out in line elapsedMs=\(SMBClock.milliseconds(since: queued))")
             answer.give(.failure(SMBError(.timedOut)))
         }
         defer { timeout.cancel() }
@@ -206,7 +220,7 @@ actor SMBMetadata {
         do throws(SMBError) {
             try dial(connection, until: deadline)
             try connection.raceAddresses()
-            try wait(for: connection.connected, on: connection, until: deadline)
+            try wait(for: connection.connected, on: connection) { _ in deadline }
             if let error = connection.connectError { throw error }
             login.log.log(.info, "[SMB-METADATA] connected conn=\(connection.label) "
                 + "elapsedMs=\(SMBClock.milliseconds(since: started)) \(connection.negotiated)")
@@ -240,16 +254,19 @@ actor SMBMetadata {
     /// Sends one request and waits for its answer, whatever that says. What
     /// `request` hands to libsmb2 has to stay valid until this returns or throws,
     /// not longer: a request without an answer takes its connection down.
+    ///
+    /// Such a request can be many round trips, as for a long folder, and one reply
+    /// can take long on a slow link. So the server has its time anew whenever some
+    /// of an answer arrives. When nobody waits for the request any more it does
+    /// not, or the next in line would have to wait for all of it.
     func exchange(
         on connection: SMBContext, _ request: (SMBContext, SMBReply) -> Int32
     ) throws(SMBError) -> SMBReply {
         let reply = SMBReply()
+        let limit = login.configuration.requestTimeout.seconds
         do throws(SMBError) {
             guard connection.pointer != nil, request(connection, reply) == 0 else { throw SMBError(.connectionLost) }
-            try wait(
-                for: reply, on: connection,
-                until: reply.start + login.configuration.requestTimeout.seconds
-            )
+            try wait(for: reply, on: connection) { heard in (isWanted() ? heard : reply.start) + limit }
         } catch {
             withExtendedLifetime(reply) { connection.destroy() }
             logFailure("request", of: connection, error, since: reply.start)
@@ -258,15 +275,21 @@ actor SMBMetadata {
         return reply
     }
 
+    /// `deadline` is asked again after each sign of life, with the time of the
+    /// latest one, or of the request before there is any.
     private func wait(
-        for reply: SMBReply, on connection: SMBContext, until deadline: Double
+        for reply: SMBReply, on connection: SMBContext, until deadline: (_ heard: Double) -> Double
     ) throws(SMBError) {
         let wakeup = try wakeup()
+        var heard = reply.start
         while reply.status == nil {
             wakeup.clear()
+            let deadline = deadline(heard)
             try checkWanted(until: deadline)
             do throws(SMBError) {
-                try connection.service(until: deadline, or: wakeup)
+                guard try connection.service(until: deadline, or: wakeup) else { continue }
+                heard = SMBClock.now
+                line.withLock { $0.heard = heard }
             } catch {
                 guard reply.status != nil else { throw error }
             }
