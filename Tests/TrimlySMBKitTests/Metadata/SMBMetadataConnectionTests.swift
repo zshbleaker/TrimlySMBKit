@@ -206,6 +206,86 @@ struct SMBMetadataConnectionTests {
         #expect(try await server.counts()["NEGOTIATE"] == 2, "the connection in use was closed")
     }
 
+    /// Requests run one at a time, so the one for `waiting` cannot start. Its
+    /// connection must be there when it can.
+    @Test("a share that keeps the line waiting keeps only the connections that are waited for")
+    func idleBehindAListing() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client(pool: SMBConnectionPool(idleTimeout: .seconds(1), log: .disabled))
+        for share in ["idle", "waiting"] { _ = try await client.item(at: SMBPath(share: share, components: ["root.mov"])) }
+        _ = try await server.send("hold")
+        let listing = Task { try await client.items(in: "busy/empty") }
+        try await waitUntil { try await server.counts()["QUERY_DIRECTORY"] == 1 }
+        let query = Task { try await client.item(at: "waiting/root.mov", priority: .playback) }
+        try await waitUntil { client.metadata.waitingCount == 1 }
+        #expect(try await server.clientCount() == 3)
+        try await waitUntil { try await server.clientCount() == 2 }
+        #expect(client.metadata.waitingCount == 1, "the listing was over")
+        // The other one has been idle for as long by now.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await server.clientCount() == 2)
+        _ = try await server.send("release")
+        #expect(try await listing.value.isEmpty)
+        #expect(try await query.value.size == 4_096)
+        #expect(try await server.counts()["NEGOTIATE"] == 3, "a connection in use was closed")
+    }
+
+    @Test("a connection is no longer waited for when the request is cancelled")
+    func idleAfterACancelledWait() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client(pool: SMBConnectionPool(idleTimeout: .milliseconds(500), log: .disabled))
+        _ = try await client.item(at: "waiting/root.mov")
+        let listing = Ending.of { () throws(SMBError) in _ = try await client.items(in: "busy/stuck") }
+        let query = Ending.of { () throws(SMBError) in _ = try await client.item(at: "waiting/root.mov") }
+        try await waitUntil { try await server.counts()["QUERY_DIRECTORY"] == 1 && client.metadata.waitingCount == 1 }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(try await server.clientCount() == 2)
+        query.cancel()
+        // The listing alone would end the wait after 20 s.
+        let cancelled = ContinuousClock.now
+        try await waitUntil { try await server.clientCount() == 1 }
+        #expect(ContinuousClock.now - cancelled < .seconds(10))
+        client.close()
+        #expect(await listing.value.error == SMBError(.closed))
+    }
+
+    @Test("idle connections end while another share is being connected")
+    func idleDuringAConnect() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client(pool: SMBConnectionPool(idleTimeout: .milliseconds(500), log: .disabled))
+        _ = try await client.items(in: "idle/empty")
+        _ = try await server.send("mute")
+        let listing = Ending.of { () throws(SMBError) in _ = try await client.items(in: "busy/empty") }
+        try await waitUntil { try await server.counts()["NEGOTIATE"] == 2 }
+        let started = ContinuousClock.now
+        try await waitUntil { try await server.clientCount() == 1 }
+        #expect(ContinuousClock.now - started < .seconds(10), "waited for the connect to end")
+        client.close()
+        #expect(await listing.value.error == SMBError(.closed))
+    }
+
+    @Test("idle connections end although the line is never empty")
+    func idleBesideAFullLine() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let client = server.client(pool: SMBConnectionPool(idleTimeout: .milliseconds(500), log: .disabled))
+        _ = try await client.items(in: "idle/empty")
+        // A round trip each, so that the next ones are in line in time.
+        _ = try await server.send("rtt 20")
+        let querying = (0..<8).map { _ in
+            Task { while !Task.isCancelled { _ = try await client.item(at: "busy/root.mov") } }
+        }
+        defer { for task in querying { task.cancel() } }
+        try await waitUntil { try await server.clientCount() == 2 }
+        let started = ContinuousClock.now
+        try await waitUntil { try await server.clientCount() == 1 }
+        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(try await server.counts()["NEGOTIATE"] == 2)
+    }
+
     /// The idle time begins when a request ends.
     @Test("a listing that outlasts the idle timeout keeps its connection for the next in line")
     func notIdle() async throws {

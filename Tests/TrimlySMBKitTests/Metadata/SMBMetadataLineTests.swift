@@ -19,7 +19,7 @@ struct SMBMetadataLineTests {
         let (metadata, notes) = (metadata ?? self.metadata, notes)
         let count = metadata.waitingCount
         let task = Ending.of { () throws(SMBError) in
-            try await metadata.run(priority: priority) { _, _ in notes.add(name) }
+            try await metadata.run(on: "share", priority: priority) { _, _ in notes.add(name) }
         }
         try await waitUntil { metadata.waitingCount == count + 1 }
         return task
@@ -29,7 +29,7 @@ struct SMBMetadataLineTests {
     private func hold(_ metadata: SMBMetadata? = nil) async throws -> (task: EndingTask, release: DispatchSemaphore) {
         let (metadata, entered, release) = (metadata ?? self.metadata, Notes<Bool>(), DispatchSemaphore(value: 0))
         let task = Ending.of { () throws(SMBError) in
-            try await metadata.run(priority: { .background }) { _, _ in
+            try await metadata.run(on: "share", priority: { .background }) { _, _ in
                 entered.add(true)
                 release.wait()
             }
@@ -95,7 +95,7 @@ struct SMBMetadataLineTests {
         let (metadata, notes) = (metadata, notes)
         let ending = await Ending.of { () throws(SMBError) in
             withUnsafeCurrentTask { $0?.cancel() }
-            try await metadata.run(priority: { .playback }) { _, _ in notes.add("ran") }
+            try await metadata.run(on: "share", priority: { .playback }) { _, _ in notes.add("ran") }
         }.value
         #expect(ending.error == SMBError(.cancelled))
         #expect(metadata.waitingCount == 0)
@@ -106,7 +106,7 @@ struct SMBMetadataLineTests {
         let (metadata, notes, entered) = (metadata, notes, Notes<Bool>())
         let release = DispatchSemaphore(value: 0)
         let running = Ending.of { () throws(SMBError) in
-            try await metadata.run(priority: { .interactive }) { _, isWanted in
+            try await metadata.run(on: "share", priority: { .interactive }) { _, isWanted in
                 notes.add("wanted \(isWanted())")
                 entered.add(true)
                 release.wait()
@@ -137,7 +137,7 @@ struct SMBMetadataLineTests {
         #expect(metadata.waitingCount == 0)
         holder.release.signal()
         #expect(await holder.task.value.error == nil)
-        let later = Ending.of { () throws(SMBError) in try await metadata.run(priority: { .interactive }) { _, _ in } }
+        let later = Ending.of { () throws(SMBError) in try await metadata.run(on: "share", priority: { .interactive }) { _, _ in } }
         #expect(await later.value.error == nil)
         #expect(notes.all.isEmpty)
     }
@@ -160,7 +160,7 @@ struct SMBMetadataLineTests {
         await withTaskGroup(of: Void.self) { group in
             for index in 0..<500 {
                 group.addTask {
-                    try? await metadata.run(priority: { SMBPriority.allCases[index % SMBPriority.allCases.count] }) { _, _ in
+                    try? await metadata.run(on: "share", priority: { SMBPriority.allCases[index % SMBPriority.allCases.count] }) { _, _ in
                         _ = sum.add(1, ordering: .relaxed)
                     }
                 }

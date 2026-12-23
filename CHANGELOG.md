@@ -24,6 +24,9 @@ All notable changes to this project are written down here. The format follows
   default. They threw `timedOut` after two attempts although bytes kept coming.
   Such a link now gets requests of 64 KiB, two at a time. Nothing changes on
   faster links.
+- Idle connections for listings and attributes are closed after
+  `SMBConnectionPool.idleTimeout` also while the client works on another share.
+  Until now a long listing, or a line that was never empty, kept all of them.
 
 ## [1.2.0] - 2026-12-23
 

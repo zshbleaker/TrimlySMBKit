@@ -92,7 +92,7 @@ public final class SMBClient: Sendable {
     /// - Parameter priority: Called each time a waiting request is chosen, on any
     ///   thread. It must return quickly.
     public func shares(priority: @escaping @Sendable () -> SMBPriority) async throws(SMBError) -> [SMBShare] {
-        try await metadata.run(priority: priority) { metadata, isWanted throws(SMBError) in
+        try await metadata.run(on: SMBMetadata.controlShare, priority: priority) { metadata, isWanted throws(SMBError) in
             try metadata.perform(on: SMBMetadata.controlShare, while: isWanted) { connection throws(SMBError) in
                 try metadata.shares(on: connection)
             }
@@ -120,7 +120,7 @@ public final class SMBClient: Sendable {
     public func items(
         in folder: SMBPath, priority: @escaping @Sendable () -> SMBPriority
     ) async throws(SMBError) -> [SMBItem] {
-        try await metadata.run(priority: priority) { metadata, isWanted throws(SMBError) in
+        try await metadata.run(on: folder.share, priority: priority) { metadata, isWanted throws(SMBError) in
             try metadata.perform(on: folder.share, while: isWanted) { connection throws(SMBError) in
                 try metadata.items(in: folder, on: connection)
             }
@@ -146,7 +146,7 @@ public final class SMBClient: Sendable {
     public func item(
         at path: SMBPath, priority: @escaping @Sendable () -> SMBPriority
     ) async throws(SMBError) -> SMBItem {
-        try await metadata.run(priority: priority) { metadata, isWanted throws(SMBError) in
+        try await metadata.run(on: path.share, priority: priority) { metadata, isWanted throws(SMBError) in
             try metadata.perform(on: path.share, while: isWanted) { connection throws(SMBError) in
                 try metadata.item(at: path, on: connection)
             }

@@ -40,6 +40,7 @@ actor SMBMetadata {
     private struct Request: Sendable {
         let id: ObjectIdentifier
         let queued = SMBClock.now
+        let share: String
         let priority: @Sendable () -> SMBPriority
         let run: @Sendable (isolated SMBMetadata) -> Void
     }
@@ -69,11 +70,13 @@ actor SMBMetadata {
     // MARK: The line
 
     /// Runs `work` on the queue when its turn comes. `work` may block, and is
-    /// told whether its caller still waits.
+    /// told whether its caller still waits. While it is in line, the connection to
+    /// `share` is kept for it.
     ///
     /// A cancelled caller gets `.cancelled` at once. Its request leaves the line,
     /// or is finished without it when it is already running.
     nonisolated func run<Value: Sendable>(
+        on share: String,
         priority: @escaping @Sendable () -> SMBPriority,
         _ work: @escaping @Sendable (isolated SMBMetadata, _ isWanted: () -> Bool) throws(SMBError) -> Value
     ) async throws(SMBError) -> Value {
@@ -82,7 +85,7 @@ actor SMBMetadata {
         let id = ObjectIdentifier(answer)
         let queued = SMBClock.now
         line.withLock {
-            $0.waiting.append(Request(id: id, priority: priority) { metadata in
+            $0.waiting.append(Request(id: id, share: share, priority: priority) { metadata in
                 answer.give(Result { () throws(SMBError) in
                     guard !metadata.login.isClosed else { throw SMBError(.closed) }
                     metadata.isWanted = { !answer.isGiven }
@@ -102,7 +105,7 @@ actor SMBMetadata {
                 guard (try? await Task.sleep(for: left, clock: .suspending)) != nil else { return }
                 left = limit - .seconds(SMBClock.now - max(queued, line.withLock { $0.heard }))
             }
-            guard takeOut(id) != nil else { return }
+            guard giveUp(id) else { return }
             login.log.log(.error, "[SMB-METADATA] timed out in line elapsedMs=\(SMBClock.milliseconds(since: queued))")
             answer.give(.failure(SMBError(.timedOut)))
         }
@@ -110,7 +113,7 @@ actor SMBMetadata {
         let result = await withTaskCancellationHandler {
             await answer.result
         } onCancel: {
-            _ = takeOut(id)
+            _ = giveUp(id)
             answer.give(.failure(SMBError(.cancelled)))
         }
         return try result.get()
@@ -126,6 +129,15 @@ actor SMBMetadata {
         }
     }
 
+    /// Takes a request out of the line that will not run. Returns whether it was
+    /// still there.
+    private nonisolated func giveUp(_ id: ObjectIdentifier) -> Bool {
+        guard takeOut(id) != nil else { return false }
+        // A connection may have been kept for it alone, see `closeIdle`.
+        line.withLock { $0.wakeup }?.signal()
+        return true
+    }
+
     private nonisolated func startWork() {
         let starts = line.withLock { line in
             defer { line.isWorking = true }
@@ -136,36 +148,55 @@ actor SMBMetadata {
 
     /// Runs requests until none is left, then tidies up.
     private func work() {
-        while let request = next() { request.run(self) }
+        while let request = next() {
+            request.run(self)
+            closeIdle()
+        }
         let drops = line.withLock { line in
             defer { (line.reconnects, line.retires) = (false, false) }
             if login.isClosed { line.wakeup = nil }
             return line.reconnects || line.retires
         }
         if drops || login.isClosed { connections.removeAll() }
-        closeIdle()
+        watchIdle()
     }
 
-    /// Drops each connection that has been idle for too long, and arranges to
-    /// look again when the next one will have been.
+    /// Drops each connection that has been idle for too long. Returns when the
+    /// next one will have been, `.infinity` for none.
     ///
-    /// There is one such look ahead at most, and none without a connection. It
-    /// comes on the queue, so never during a request, and does not keep a client
-    /// that nobody else keeps.
-    private func closeIdle() {
-        // Whoever is in line may want any of them. `work()` ends here again.
-        guard !line.withLock({ $0.isWorking }) else { return }
-        let now = SMBClock.now
-        for (share, connection) in connections where now - connection.used >= idleTimeout {
-            connections[share] = nil
-            login.log.log(.info, "[SMB-METADATA] disconnected conn=\(connection.context.label) cause=idle")
+    /// The one a request is `running` on is not idle, nor is one that a request in
+    /// line will need. Never to be called while libsmb2 is working.
+    @discardableResult
+    private func closeIdle(beside running: SMBContext? = nil) -> Double {
+        let awaited = line.withLock { Set($0.waiting.map(\.share)) }
+        var next = Double.infinity
+        for (share, connection) in connections where connection.context !== running && !awaited.contains(share) {
+            let end = connection.used + idleTimeout
+            if end > SMBClock.now {
+                next = min(next, end)
+            } else {
+                connections[share] = nil
+                login.log.log(.info, "[SMB-METADATA] disconnected conn=\(connection.context.label) cause=idle")
+            }
         }
-        guard !willCloseIdle, let next = connections.values.map(\.used).min() else { return }
+        return next
+    }
+
+    /// Looks after idle connections while the line is empty. `work()` and the
+    /// requests do so while it is not.
+    ///
+    /// There is one look ahead at most, and none without a connection. It comes on
+    /// the queue, so never during a request, and does not keep a client that
+    /// nobody else keeps.
+    private func watchIdle() {
+        guard !line.withLock({ $0.isWorking }) else { return }
+        let next = closeIdle()
+        guard !willCloseIdle, next < .infinity else { return }
         willCloseIdle = true
-        queue.asyncAfter(deadline: .now() + (next + idleTimeout - now)) { [weak self] in
+        queue.asyncAfter(deadline: .now() + max(next - SMBClock.now, 0)) { [weak self] in
             self?.assumeIsolated {
                 $0.willCloseIdle = false
-                $0.closeIdle()
+                $0.watchIdle()
             }
         }
     }
@@ -286,7 +317,7 @@ actor SMBMetadata {
             }
             // The helper has the connection. Leaving here just lets go of it.
             try checkWanted(until: deadline)
-            wakeup.wait(until: deadline)
+            wakeup.wait(until: min(deadline, closeIdle()))
         }
     }
 
@@ -326,7 +357,8 @@ actor SMBMetadata {
             let deadline = deadline(heard)
             try checkWanted(until: deadline)
             do throws(SMBError) {
-                guard try connection.service(until: deadline, or: wakeup) else { continue }
+                let idle = closeIdle(beside: connection)
+                guard try connection.service(until: min(deadline, idle), or: wakeup) else { continue }
                 heard = SMBClock.now
                 line.withLock { $0.heard = heard }
             } catch {
