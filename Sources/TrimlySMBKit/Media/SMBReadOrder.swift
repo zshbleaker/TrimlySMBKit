@@ -7,25 +7,30 @@
 /// of its own. So a reader that waits for its bytes may pass the player, within
 /// a quarter of the link. With that the same thumbnails took 1.3 s at most,
 /// against 7.1 s, for 4 % of the player's rate.
+///
+/// An export or a long analysis always has another read waiting, too. Batch
+/// reads therefore have a share beside interactive ones in the same way: while
+/// it lasts they count as interactive, and beyond it they come right after them.
+/// The player's quarter is for both together.
 struct SMBReadOrder {
-    /// Player bytes for each byte of a reader that passed it.
-    static let playerShare = 3
     /// What has waited this long, in seconds, goes first whatever it is.
     static let patience = 3.0
-    private static let limit = playerShare * SMBReadWindow.quantum
-    /// Player bytes not yet used to let a reader pass. The limit keeps a long
-    /// undisturbed stretch from earning more than about one block at once.
-    private var balance = limit
+    /// What interactive and batch reads together may send before a player's.
+    private var besidePlayer = SMBReadShare(cost: 3)
+    /// What batch reads may send as if they were interactive.
+    private var besideInteractive = SMBReadShare(cost: 4)
 
     /// Lower goes first, and what has waited longer among equals. Without the
     /// shares, for choosing whom to connect for.
     static func rank(_ priority: SMBPriority, waited: Double) -> Int {
         if waited >= patience { return 0 }
         return switch priority {
-        case .playback: 1
-        case .interactive: 2
-        case .readAhead: 3
-        case .background: 4
+        // 1 is for batch reads that pass a player, see below.
+        case .playback: 2
+        case .interactive: 3
+        case .batch: 4
+        case .readAhead: 5
+        case .background: 6
         }
     }
 
@@ -33,15 +38,44 @@ struct SMBReadOrder {
     /// An OPEN moves no data, so nobody has to pass that of a player.
     func rank(_ priority: SMBPriority, waited: Double, opens: Bool = false) -> Int {
         if opens, priority == .playback { return -1 }
-        return priority == .interactive && balance > 0 ? 0 : Self.rank(priority, waited: waited)
-    }
-
-    /// Passing costs a reader its bytes only while a player is waiting.
-    mutating func sent(_ priority: SMBPriority, bytes: Int, playerWaits: Bool) {
-        if priority == .playback {
-            balance = min(balance + bytes, Self.limit)
-        } else if playerWaits {
-            balance = max(balance - Self.playerShare * bytes, -Self.limit)
+        let counted = priority == .batch && besideInteractive.isLeft ? .interactive : priority
+        guard waited < Self.patience, besidePlayer.isLeft else { return Self.rank(counted, waited: waited) }
+        return switch counted {
+        case .interactive: 0
+        case .batch: 1
+        case .playback, .readAhead, .background: Self.rank(counted, waited: waited)
         }
     }
+
+    /// `waiting` is what could have been sent instead. A share costs something
+    /// only while those it is taken from are waiting.
+    mutating func sent(_ priority: SMBPriority, bytes: Int, beside waiting: Set<SMBPriority>) {
+        if priority == .playback { return besidePlayer.earn(bytes) }
+        if waiting.contains(.playback) { besidePlayer.spend(bytes) }
+        if priority == .interactive { besideInteractive.earn(bytes) }
+        if priority == .batch, waiting.contains(.interactive) { besideInteractive.spend(bytes) }
+    }
+}
+
+/// Lets one kind of read go before another for a part of the bytes.
+struct SMBReadShare {
+    /// Bytes of the others for each byte of its own.
+    let cost: Int
+    /// Bytes of the others not yet used up. The limit keeps a long undisturbed
+    /// stretch of theirs from earning more than about one block at once.
+    private var balance: Int
+    private var limit: Int { cost * SMBReadWindow.quantum }
+
+    init(cost: Int) {
+        self.cost = cost
+        balance = cost * SMBReadWindow.quantum
+    }
+
+    var isLeft: Bool { balance > 0 }
+
+    /// The others have sent `bytes`.
+    mutating func earn(_ bytes: Int) { balance = min(balance + bytes, limit) }
+
+    /// `bytes` have been sent while the others waited.
+    mutating func spend(_ bytes: Int) { balance = max(balance - cost * bytes, -limit) }
 }

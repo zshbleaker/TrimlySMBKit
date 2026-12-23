@@ -149,7 +149,7 @@ struct SMBFileTests {
                 group.addTask {
                     try await file.expectContent(
                         at: Int64(index) * 7_000_003, count: index.isMultiple(of: 10) ? 1 << 20 : 16 << 10,
-                        priority: SMBPriority.allCases[index % 4]
+                        priority: SMBPriority.allCases[index % SMBPriority.allCases.count]
                     )
                 }
             }

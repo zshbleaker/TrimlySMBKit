@@ -43,14 +43,14 @@ struct SMBMetadataLineTests {
         let holder = try await hold()
         var tasks: [EndingTask] = []
         for (name, priority) in [
-            ("background", .background), ("listing 1", .interactive), ("ahead", .readAhead),
+            ("background", .background), ("check", .batch), ("listing 1", .interactive), ("ahead", .readAhead),
             ("playback 1", .playback), ("listing 2", .interactive), ("playback 2", .playback),
         ] as [(String, SMBPriority)] {
             tasks.append(try await enqueue(name) { priority })
         }
         holder.release.signal()
         for task in tasks { #expect(await task.value.error == nil) }
-        #expect(notes.all == ["playback 1", "playback 2", "listing 1", "listing 2", "ahead", "background"])
+        #expect(notes.all == ["playback 1", "playback 2", "listing 1", "listing 2", "check", "ahead", "background"])
     }
 
     @Test("a request that is raised while it waits moves up")
@@ -160,7 +160,7 @@ struct SMBMetadataLineTests {
         await withTaskGroup(of: Void.self) { group in
             for index in 0..<500 {
                 group.addTask {
-                    try? await metadata.run(priority: { SMBPriority.allCases[index % 4] }) { _, _ in
+                    try? await metadata.run(priority: { SMBPriority.allCases[index % SMBPriority.allCases.count] }) { _, _ in
                         _ = sum.add(1, ordering: .relaxed)
                     }
                 }

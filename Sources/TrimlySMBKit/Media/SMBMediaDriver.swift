@@ -589,7 +589,7 @@ final class SMBMediaDriver {
             // leave the link idle.
             guard sent.reduce(0, { $0 + $1.block.count }) < window.limit else { break }
 
-            order.sent(priority, bytes: size, playerWaits: candidates.contains { pending[$0].priority == .playback })
+            order.sent(priority, bytes: size, beside: Set(candidates.map { pending[$0].priority }))
             let read = Sent(
                 block: pending[index].removeFirst(size, at: now), handle: handle, foundLinkEmpty: sent.isEmpty
             )

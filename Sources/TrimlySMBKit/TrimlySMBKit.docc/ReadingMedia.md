@@ -33,13 +33,16 @@ late.
 | --- | --- |
 | ``SMBPriority/playback`` | What a player needs very soon, or the picture stops |
 | ``SMBPriority/interactive`` | Someone waits: a thumbnail, a file's header, an export. The default |
+| ``SMBPriority/batch`` | Someone waits for one of many: a picture for each file of a folder, a check of each file that was added |
 | ``SMBPriority/readAhead`` | A player's buffer further ahead |
 | ``SMBPriority/background`` | Read-ahead for work that can wait, such as an analysis |
 
 Do not ask for a whole file as ``SMBPriority/playback``. It gains nothing and
-holds up everyone else. While playback reads wait, interactive reads together
-still get about a quarter of the connection. A read that has waited for
-3 seconds goes first, whatever its priority.
+holds up everyone else. While playback reads wait, interactive and batch reads
+together still get about a quarter of the connection. While interactive reads
+wait, batch reads together get about a quarter of what those get, however many
+there are. A read that has waited for 3 seconds goes first, whatever its
+priority.
 
 Priorities order the reads on one connection. Files of one client on one share
 use one connection; other shares and other clients use their own.

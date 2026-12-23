@@ -28,7 +28,7 @@ struct SMBConfigurationTests {
 
     @Test("priorities order from background up to playback")
     func priorityOrder() {
-        #expect(SMBPriority.allCases == [.background, .readAhead, .interactive, .playback])
+        #expect(SMBPriority.allCases == [.background, .readAhead, .batch, .interactive, .playback])
         #expect(SMBPriority.allCases.sorted() == SMBPriority.allCases)
         #expect(SMBPriority.playback > .interactive)
     }

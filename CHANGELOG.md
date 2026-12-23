@@ -3,6 +3,17 @@
 All notable changes to this project are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.2] - Unreleased
+
+### Added
+
+- `SMBPriority.batch`, between `readAhead` and `interactive`: somebody waits, but
+  for one of many, such as a picture for each file of a folder. While interactive
+  reads wait too, batch reads together get about a quarter of what those get. The
+  quarter of the connection that interactive reads have beside a player is now for
+  both. Without batch reads, nothing changes. Code with an exhaustive `switch` over
+  `SMBPriority` has to handle the new case.
+
 ## [1.0.1] - 2026-12-23
 
 ### Changed

@@ -210,6 +210,38 @@ struct SMBMediaSharingTests {
         _ = await player.value
     }
 
+    /// The strip of the open file, and pictures of many others beside it. As many
+    /// blocks of theirs as go before it is what it waits for.
+    @Test("an interactive reader is not held up by many batch readers")
+    func batch() async throws {
+        /// Blocks the others get while one reader gets 24.
+        func others(_ priority: SMBPriority) async throws -> Int {
+            let server = try await FakeServer.start()
+            defer { server.stop() }
+            let client = server.client()
+            let strip = try await client.open(known: "clip.mov")
+            try await strip.prepare()
+            _ = try await server.send("rtt 4")
+            _ = try await server.send("rate 12")
+            // Each always has another block waiting.
+            let readers = (0..<6).map { index in
+                Ending.of { () throws(SMBError) in
+                    _ = try await client.open(known: "\(index).mov").read(0..<256 << 20, priority: priority)
+                }
+            }
+            try await waitUntil { try await server.counts()["READ"] ?? 0 >= 12 }
+            let before = try await server.counts()["READ"] ?? 0
+            for frame in 0..<6 { try await strip.expectContent(at: Int64(frame * 50) << 20, count: 1 << 20) }
+            let blocks = (try await server.counts()["READ"] ?? 0) - before - 24
+            for reader in readers { reader.cancel() }
+            for reader in readers { _ = await reader.value }
+            return blocks
+        }
+        let (equal, batch) = try await (others(.interactive), others(.batch))
+        #expect(batch * 2 < equal, "\(batch) blocks went before the strip, against \(equal)")
+        #expect(batch > 0, "the others got nothing")
+    }
+
     @Test("without a player, nothing is held back")
     func noPlayer() async throws {
         let server = try await FakeServer.start()
