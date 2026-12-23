@@ -5,8 +5,8 @@
 /// one that hangs look the same until then, and the bytes of other files say
 /// nothing about it, so the time for a request is not extended. Instead a slow
 /// link gets READs that fit into it. In the usual 8 s, a block of 256 KiB needs
-/// 32 KB/s, two READs of 64 KiB need 16. Two, because one alone that hangs would
-/// keep the link from everybody else.
+/// 32 KB/s, two READs of 64 KiB need 16. Two, and of different files, because one
+/// that hangs would otherwise keep the link from everybody else.
 ///
 /// Whether a link is slow shows when a block runs out of time, or before that
 /// when a READ that had the link to itself took as long as would be too long for
@@ -16,7 +16,8 @@ struct SMBReadSize {
     /// What one unit of credit pays for, so that smaller ones save nothing.
     static let small = 64 << 10
 
-    /// READs are small, and no more than two of them are on their way.
+    /// READs are small, and no more than two of them are on their way, one for
+    /// each file.
     private(set) var isReduced = false
 
     /// The most that one READ may ask for.
@@ -27,6 +28,12 @@ struct SMBReadSize {
     /// its own time.
     func admits(_ count: Int, beside sent: Int) -> Bool {
         !isReduced || sent + count <= 2 * Self.small
+    }
+
+    /// Whether a file may ask for more while `sent` bytes for it are on their way,
+    /// which are only counted on a slow link.
+    func admitsFile(with sent: @autoclosure () -> Int) -> Bool {
+        !isReduced || sent() < Self.small
     }
 
     /// A READ for `count` bytes was not answered in time. If it was small, its

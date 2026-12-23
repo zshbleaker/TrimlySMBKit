@@ -29,7 +29,7 @@ All notable changes to this project are written down here. The format follows
 - Reads finish on a link that needs longer than
   `SMBConfiguration.requestTimeout` for 256 KiB, which is below about 32 KB/s by
   default. They threw `timedOut` after two attempts although bytes kept coming.
-  Such a link now gets requests of 64 KiB, two at a time. Nothing changes on
+  Such a link now gets requests of 64 KiB, one at a time for each file. Nothing changes on
   faster links.
 - Idle connections for listings and attributes are closed after
   `SMBConnectionPool.idleTimeout` also while the client works on another share.

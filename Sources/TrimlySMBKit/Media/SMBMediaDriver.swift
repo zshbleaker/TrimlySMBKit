@@ -573,7 +573,8 @@ final class SMBMediaDriver {
             let mayOpen = opening.count < requestLimit(on: pointer)
             let candidates = pending.indices.filter {
                 let id = pending[$0].file.id
-                return pending[$0].tree == tree && (handles[id] != nil || mayOpen && !isOpening(id))
+                guard pending[$0].tree == tree, handles[id] != nil || mayOpen && !isOpening(id) else { return false }
+                return readSize.admitsFile(with: sent.reduce(0) { $0 + ($1.block.file.id == id ? $1.block.count : 0) })
             }
             func key(_ index: Int) -> (Int, Double) {
                 let (block, opens) = (pending[index], handles[pending[index].file.id] == nil)

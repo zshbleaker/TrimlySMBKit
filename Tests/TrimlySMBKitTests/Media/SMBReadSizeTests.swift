@@ -17,9 +17,10 @@ struct SMBReadSizeTests {
         #expect(!size.isReduced)
         #expect(size.limit == block)
         #expect(size.admits(block, beside: 8 << 20))
+        #expect(size.admitsFile(with: 8 << 20))
     }
 
-    @Test("a block that ran out of time makes the next READs small, two at a time")
+    @Test("a block that ran out of time makes the next READs small, two at a time and one for each file")
     func expired() {
         var size = SMBReadSize()
         size.expired(small)
@@ -28,6 +29,8 @@ struct SMBReadSizeTests {
         #expect(size.limit == small)
         #expect(size.admits(small, beside: small))
         #expect(!size.admits(small, beside: small + 1))
+        #expect(size.admitsFile(with: small - 1))
+        #expect(!size.admitsFile(with: small))
     }
 
     @Test("a small READ that took too long for a block tells before one is lost")
@@ -83,20 +86,34 @@ struct SMBSlowLinkTests {
         #expect(try await server.counts()["NEGOTIATE"] == 1, "a second repetition")
     }
 
-    @Test("a file that keeps getting answers does not hide one that gets none")
-    func stuckBesideOthers() async throws {
+    /// Nor does the one that hangs take the others with it, also when it is the
+    /// first to be opened again.
+    @Test("a file that keeps getting answers does not hide one that gets none", arguments: [false, true])
+    func stuckBesideOthers(stuckFirst: Bool) async throws {
         let server = try await FakeServer.start()
         defer { server.stop() }
         let client = server.client { $0.requestTimeout = .seconds(2) }
         let (file, stuck) = try await (client.open("share/clip.mov"), client.open("share/stuck.mov"))
         _ = try await server.send("rate 0.1")
-        let copying = Task {
-            for index in 0..<12 { try await file.expectContent(at: Int64(index) << 16, count: 64 << 10) }
-        }
         let started = ContinuousClock.now
-        let hanging = await Ending.of { () throws(SMBError) in _ = try await stuck.read(0..<256 << 10) }.value
-        #expect(hanging.error == SMBError(.timedOut))
-        #expect(hanging.time - started < .seconds(10))
+        func hang() -> EndingTask { Ending.of { () throws(SMBError) in _ = try await stuck.read(0..<256 << 10) } }
+        func copy() -> Task<Void, any Error> {
+            Task { for index in 0..<12 { try await file.expectContent(at: Int64(index) << 16, count: 64 << 10) } }
+        }
+        func firstIsSent() async throws { try await waitUntil { try await server.counts()["READ"] == 1 } }
+        let (hanging, copying): (EndingTask, Task<Void, any Error>)
+        if stuckFirst {
+            hanging = hang()
+            try await firstIsSent()
+            copying = copy()
+        } else {
+            copying = copy()
+            try await firstIsSent()
+            hanging = hang()
+        }
+        let ending = await hanging.value
+        #expect(ending.error == SMBError(.timedOut))
+        #expect(ending.time - started < .seconds(10))
         try await copying.value
     }
 
