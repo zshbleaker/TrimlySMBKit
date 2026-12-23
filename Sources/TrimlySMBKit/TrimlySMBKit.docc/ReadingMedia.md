@@ -57,7 +57,8 @@ for try await chunk in file.chunks(in: start..<file.size, chunkSize: 1 << 20, pr
 
 The chunks come in order and have the given size, but for the last one. A slow
 loop does not fill the memory: only about the read window, and at least two
-chunks, is read ahead. Leaving the loop or cancelling its task cancels what was
+requests, is read ahead. Chunks below 64 KiB are requested together, so a small
+size costs no round trips. Leaving the loop or cancelling its task cancels what was
 asked for.
 
 ## Cancellation

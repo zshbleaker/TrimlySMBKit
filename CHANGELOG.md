@@ -11,6 +11,13 @@ All notable changes to this project are written down here. The format follows
   the one that was opened. Code with an exhaustive `switch` over `SMBError.Code`
   has to handle the new case.
 
+### Changed
+
+- `SMBFile.chunks` requests chunks below 64 KiB together, about 64 KiB at a time,
+  instead of each by itself, and has at most 128 requests ahead. An error can
+  therefore come up to 64 KiB before the place it is about. Larger chunks are
+  requested as before.
+
 ### Fixed
 
 - An `SMBFile` no longer returns bytes of two files. When a connection or a handle
@@ -27,6 +34,8 @@ All notable changes to this project are written down here. The format follows
 - Idle connections for listings and attributes are closed after
   `SMBConnectionPool.idleTimeout` also while the client works on another share.
   Until now a long listing, or a line that was never empty, kept all of them.
+- `SMBFile.chunks` with a very large `chunkSize` no longer traps when the range
+  does not start at 0.
 
 ## [1.2.0] - 2026-12-23
 

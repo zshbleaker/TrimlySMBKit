@@ -133,9 +133,13 @@ public final class SMBFile: Sendable {
     /// The file, or a part of it, as a sequence of chunks in order.
     ///
     /// About ``readWindow`` bytes are requested ahead of the chunk being used, and
-    /// at least two chunks, so the connection stays busy. No more than that is
+    /// at least two requests, so the connection stays busy. No more than that is
     /// held in memory, however slowly the chunks are used. Leaving the loop, or
     /// cancelling its task, cancels what has been requested ahead.
+    ///
+    /// Chunks below 64 KiB are requested together, about 64 KiB at a time, and
+    /// copied out of that. So small chunks cost the server no more than large
+    /// ones, and an error can come up to that much before the place it is about.
     ///
     /// Nothing is read before the first chunk is asked for, and each loop over the
     /// sequence reads anew.

@@ -24,6 +24,59 @@ struct SMBChunksTests {
         #expect(try await server.counts()["CREATE"] == 1)
     }
 
+    /// A READ for each chunk made 1,024 of them for 256 KiB in chunks of 256
+    /// bytes, and took a second for what one READ brings in a millisecond.
+    @Test("small chunks are cut from larger reads", arguments: [
+        (1, 5), (100, 5), (4_096, 5), (40_000, 8), (64 << 10, 5), (256 << 10, 2),
+    ])
+    func smallChunks(size: Int, reads: Int) async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let file = try await server.client().open(known: "clip.mov")
+        let count = 300_001 // no multiple of any size but 1
+        var (content, sizes, starts) = (Data(), Set<Int>(), Set<Int>())
+        for try await chunk in file.chunks(in: 77..<77 + Int64(count), chunkSize: size) {
+            #expect(sizes.isEmpty || sizes == [size], "only the last one may be shorter")
+            sizes.insert(chunk.count)
+            starts.insert(chunk.startIndex)
+            content.append(chunk)
+        }
+        let isRight = content == FakeServer.content(offset: 77, count: count)
+        #expect(isRight)
+        #expect(sizes == [size, size == 1 ? 1 : count % size])
+        #expect(starts == [0])
+        #expect(try await server.counts()["READ"] == reads)
+    }
+
+    @Test("a chunk may be as large as a number can be")
+    func largestChunk() async throws {
+        let server = try await FakeServer.start()
+        defer { server.stop() }
+        let file = try await server.client().open(known: "clip.mov")
+        var chunks = file.chunks(in: 1..<8, chunkSize: .max).makeAsyncIterator()
+        #expect(try await chunks.next() == Data([1, 2, 3, 4, 5, 6, 7]))
+        #expect(try await chunks.next() == nil)
+    }
+
+    /// The window grows to several MiB on this link, more than fits into so many
+    /// reads of this size.
+    @Test("no more than so many reads are ahead, whatever the window")
+    func boundedCount() async throws {
+        let server = try await FakeServer.start(arguments: ["--rtt", "50"])
+        defer { server.stop() }
+        let file = try await server.client().open(known: "clip.mov")
+        for _ in 0..<3 { _ = try await file.read(0..<32 << 20) }
+        _ = try await server.send("reset")
+        var chunks = file.chunks(chunkSize: 33_000).makeAsyncIterator()
+        _ = try await chunks.next()
+        var seen = -1
+        while case let count = try await server.counts()["READ"] ?? 0, count != seen {
+            seen = count
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        #expect(seen <= SMBReadAhead.maximumCount + 1)
+    }
+
     /// Without a limit the server would see all 256 MiB requested.
     @Test("a slow reader has about a window ahead and no more")
     func boundedReadAhead() async throws {
