@@ -4,10 +4,9 @@ Runs the measurements of `smbprobe bench` on an Apple TV, iPhone or iPad, over
 the network the device is really on.
 
 It is also an example of another project using the package: it depends on it by
-the local path `../..`, and Xcode embeds `TrimlySMBKit.framework` and
-`libsmb2.framework` in the app. The measurements themselves are
-`Sources/SMBProbeCore`, which the project compiles along with its own three
-files.
+the local path `../..`, and Xcode embeds `TrimlySMBKit.framework` in the app. The
+measurements themselves are `Sources/SMBProbeCore`, which the project compiles
+along with its own three files.
 
 ## From a Mac
 

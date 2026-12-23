@@ -133,12 +133,12 @@ cancelled task gets `.cancelled` at once.
 ## Moving to a newer libsmb2
 
 The package requires one exact version of a fork, a tag such as
-`7.0.0-trimly.1`. It has to be a tag: SwiftPM does not allow a package that is
+`7.0.0-trimly.2`. It has to be a tag: SwiftPM does not allow a package that is
 required by version to depend on a revision. To move:
 
 1. Rebase the fork's branch onto the new upstream commit, and drop what upstream
    has taken in.
-2. Put a new tag on the fork, such as `7.0.0-trimly.2`. Never move or delete an
+2. Put a new tag on the fork, such as `7.0.0-trimly.3`. Never move or delete an
    old one, or old versions of this package stop building.
 3. Put the new version into `Package.swift` and resolve, which updates
    `Package.resolved`.
@@ -162,7 +162,9 @@ required by version to depend on a revision. To move:
 6. Run `Tools/test.sh`, again with `--asan` and `--tsan`, and compare
    `Tools/bench.sh` with the results from before.
 
-A change to the fork's `Package.swift` must keep the product dynamic.
+The fork's product is static and TrimlySMBKit's is dynamic. Keep it so: libsmb2 is
+under the LGPL, and replacing the TrimlySMBKit library is how somebody who has an
+app can use another libsmb2 with it.
 
 ## Releasing
 

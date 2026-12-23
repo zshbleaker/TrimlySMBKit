@@ -146,16 +146,18 @@ In Xcode: File > Add Package Dependencies, enter
 `https://github.com/zshbleaker/TrimlySMBKit`, keep the rule Up to Next Major
 Version from 1.0.0, and add the `TrimlySMBKit` product to your target.
 
-### Two dynamic libraries
+### A dynamic library
 
-TrimlySMBKit and libsmb2 are each built as a dynamic library, and what you ship
-has to contain both:
+TrimlySMBKit is built as a dynamic library, with libsmb2 inside it, and what you
+ship has to contain it:
 
-- Xcode embeds `TrimlySMBKit.framework` and `libsmb2.framework` in an app whose
-  target depends on the package. If only a framework of yours links the package,
-  check that the app embeds them.
-- `swift build` puts `libTrimlySMBKit.dylib` and `liblibsmb2.dylib` beside the
-  executable. Keep them together when you copy a tool elsewhere.
+- Xcode embeds `TrimlySMBKit.framework` in an app whose target depends on the
+  package. If only a framework of yours links the package, check that the app
+  embeds it.
+- `swift build` puts `libTrimlySMBKit.dylib` beside the executable. Keep them
+  together when you copy a tool elsewhere.
+
+Do not link another copy of libsmb2 into the same app.
 
 ## Measuring
 
@@ -201,11 +203,15 @@ The tests run on macOS, against a fake server on loopback that needs `python3`
 TrimlySMBKit uses [libsmb2](https://github.com/sahlberg/libsmb2), which is
 licensed under the LGPL, version 2.1 or later. It builds one exact version of a
 fork, the tag
-[7.0.0-trimly.1 of zshbleaker/libsmb2](https://github.com/zshbleaker/libsmb2/tree/7.0.0-trimly.1),
+[7.0.0-trimly.2 of zshbleaker/libsmb2](https://github.com/zshbleaker/libsmb2/tree/7.0.0-trimly.2),
 which adds a Swift package manifest and a few changes to connecting and to
-opening files. The licence text is in that repository. It is a separate dynamic
-library so that whoever has your app can replace it, as the LGPL asks; read the
-licence for what else it asks of you.
+opening files. The licence text is in that repository.
+
+libsmb2 is linked into the TrimlySMBKit library. The LGPL asks that whoever has
+your app can use it with a changed libsmb2. They can: put the changed one into
+`Package.swift`, build TrimlySMBKit and replace the library in the app. So ship
+TrimlySMBKit as the dynamic library it is, and if you change it, make your
+sources available too. Read the licence for what else it asks of you.
 
 ## License
 
