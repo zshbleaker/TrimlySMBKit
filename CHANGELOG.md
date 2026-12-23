@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to this project are written down here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.0.0] - 2026-12-23
+
+### Added
+
+- `SMBClient`: the share list, folder listings and attributes, on connections
+  that carry nothing else.
+- `SMBFile`: reading any range, pipelined, with a priority for each read;
+  `chunks(in:chunkSize:priority:)` for reading in order with a bounded
+  read-ahead. Opening a path takes one login and one request, whose answer has
+  the size and the dates (`SMBFile.item`).
+- `SMBConnectionPool`: one connection for each client and share, a limit for
+  each server, idle timeout. Several files are opened at the same time.
+- Recovery from lost connections, and configurable connect, request and read
+  time limits.
+- Encryption when the server requires it, or always.
+- `SMBServerBrowser`: servers announced by Bonjour, and a scan of the local
+  subnet with NetBIOS names.
+- `SMBLog`: log messages without hosts, shares, paths or user names.
+- DocC documentation, and an `AVPlayer` example in `Snippets/`.
+- `smbprobe`, `Examples/ProbeApp`, a fake SMB server for tests and benchmark
+  scripts.
+
+[1.0.0]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.0.0

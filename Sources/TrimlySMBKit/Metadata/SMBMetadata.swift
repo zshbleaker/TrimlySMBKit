@@ -1,0 +1,306 @@
+import Dispatch
+import Synchronization
+
+/// Folders, attributes and the share list, on connections of their own: a folder
+/// that hangs must not hold up a playing file.
+///
+/// Requests wait in line and are worked off one at a time, connecting and the
+/// retry included, so a client never opens two connections to one share. The
+/// actor runs on its own queue, where its methods may block, and nothing else
+/// touches the connections. What concerns a request that is already running
+/// (`close()`, `reconnect()`) is noted in `line` or in the login, and the wakeup
+/// makes the queue look there.
+actor SMBMetadata {
+    /// Where a server answers which shares it has.
+    static let controlShare = "IPC$"
+    /// A request that has waited this long goes first, whatever its priority.
+    static let patience = 3.0
+
+    private let queue = DispatchSerialQueue(label: "TrimlySMBKit.metadata", qos: .userInitiated)
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    nonisolated let login: SMBLogin
+    /// Share name → connection.
+    private var connections: [String: SMBContext] = [:]
+    private let line = Mutex(Line())
+
+    private struct Request: Sendable {
+        let id: ObjectIdentifier
+        let queued = SMBClock.now
+        let priority: @Sendable () -> SMBPriority
+        let run: @Sendable (isolated SMBMetadata) -> Void
+    }
+
+    private struct Line {
+        var waiting: [Request] = []
+        /// `work()` is on the queue or about to be.
+        var isWorking = false
+        /// All connections are to be replaced, the busy one included.
+        var reconnects = false
+        /// All connections are to be dropped once the line is empty.
+        var retires = false
+        /// Made by the first request that waits for something.
+        var wakeup: SMBWakeup?
+    }
+
+    init(_ login: SMBLogin) {
+        self.login = login
+    }
+
+    // MARK: The line
+
+    /// Runs `work` on the queue when its turn comes. `work` may block, and is
+    /// told whether its caller still waits.
+    ///
+    /// A cancelled caller gets `.cancelled` at once. Its request leaves the line,
+    /// or is finished without it when it is already running.
+    nonisolated func run<Value: Sendable>(
+        priority: @escaping @Sendable () -> SMBPriority,
+        _ work: @escaping @Sendable (isolated SMBMetadata, _ isWanted: () -> Bool) throws(SMBError) -> Value
+    ) async throws(SMBError) -> Value {
+        guard !Task.isCancelled else { throw SMBError(.cancelled) }
+        let answer = SMBAnswer<Value>()
+        let id = ObjectIdentifier(answer)
+        line.withLock {
+            $0.waiting.append(Request(id: id, priority: priority) { metadata in
+                answer.give(Result { () throws(SMBError) in
+                    guard !metadata.login.isClosed else { throw SMBError(.closed) }
+                    return try work(metadata) { !answer.isGiven }
+                })
+            })
+        }
+        startWork()
+        // The time for the one request ahead that may be connecting. At most a
+        // year, because `Task.sleep` traps on the longest durations.
+        let limit = min(
+            login.configuration.connectTimeout + login.configuration.requestTimeout, .seconds(365 * 86_400)
+        )
+        let timeout = Task {
+            guard (try? await Task.sleep(for: limit, clock: .suspending)) != nil, takeOut(id) != nil else { return }
+            login.log.log(.error, "[SMB-METADATA] timed out in line elapsedMs=\(Int(limit.seconds * 1_000))")
+            answer.give(.failure(SMBError(.timedOut)))
+        }
+        defer { timeout.cancel() }
+        let result = await withTaskCancellationHandler {
+            await answer.result
+        } onCancel: {
+            _ = takeOut(id)
+            answer.give(.failure(SMBError(.cancelled)))
+        }
+        return try result.get()
+    }
+
+    /// How many requests have not had their turn.
+    nonisolated var waitingCount: Int { line.withLock { $0.waiting.count } }
+
+    /// Whoever gets the request out of the line decides what becomes of it.
+    private nonisolated func takeOut(_ id: ObjectIdentifier) -> Request? {
+        line.withLock { line in
+            line.waiting.firstIndex { $0.id == id }.map { line.waiting.remove(at: $0) }
+        }
+    }
+
+    private nonisolated func startWork() {
+        let starts = line.withLock { line in
+            defer { line.isWorking = true }
+            return !line.isWorking
+        }
+        if starts { queue.async { self.assumeIsolated { $0.work() } } }
+    }
+
+    /// Runs requests until none is left, then tidies up.
+    private func work() {
+        while let request = next() { request.run(self) }
+        let drops = line.withLock { line in
+            defer { (line.reconnects, line.retires) = (false, false) }
+            if login.isClosed { line.wakeup = nil }
+            return line.reconnects || line.retires
+        }
+        if drops || login.isClosed { connections.removeAll() }
+    }
+
+    private func next() -> Request? {
+        while true {
+            let waiting = line.withLock { line in
+                if line.waiting.isEmpty { line.isWorking = false }
+                return line.waiting
+            }
+            // Outside the lock: these closures are the caller's code.
+            let turns = waiting.map { (priority: $0.priority(), queued: $0.queued) }
+            guard let index = Self.next(of: turns, at: SMBClock.now) else { return nil }
+            // It may have been cancelled in the meantime.
+            if let request = takeOut(waiting[index].id) { return request }
+        }
+    }
+
+    /// Whose turn it is among requests in the order they came: one that has run
+    /// out of patience, or else the first of the highest priority.
+    static func next(of waiting: [(priority: SMBPriority, queued: Double)], at now: Double) -> Int? {
+        if let first = waiting.first, now - first.queued >= patience { return 0 }
+        let highest = waiting.map(\.priority).max()
+        return waiting.firstIndex { $0.priority == highest }
+    }
+
+    // MARK: Ending connections
+
+    /// Replaces every connection, also the one a request is running on. That
+    /// request is tried once more on a new one.
+    nonisolated func reconnect() {
+        line.withLock { $0.reconnects = true }
+        wake()
+    }
+
+    /// Drops the connections as soon as no request needs them.
+    nonisolated func closeIdleConnections() {
+        line.withLock { $0.retires = true }
+        startWork()
+    }
+
+    /// To be called when the login has been closed: ends every request, running
+    /// or not, and drops the connections.
+    nonisolated func loginClosed() { wake() }
+
+    private nonisolated func wake() {
+        line.withLock { $0.wakeup }?.signal()
+        startWork()
+    }
+
+    // MARK: Connections
+
+    /// Runs `operation` on the share's connection, and once more on a new one
+    /// after a failure that a new connection may cure.
+    func perform<Value>(
+        on share: String, while isWanted: () -> Bool,
+        _ operation: (SMBContext) throws(SMBError) -> Value
+    ) throws(SMBError) -> Value {
+        var isRetry = false
+        while true {
+            do throws(SMBError) {
+                let connection = try connection(to: share)
+                guard isWanted() else { throw SMBError(.cancelled) }
+                return try operation(connection)
+            } catch {
+                guard error.isTransient else { throw error }
+                let wasConnected = connections.removeValue(forKey: share) != nil
+                // A connect that timed out is not repeated: the next in line has
+                // waited long enough, and comes with a time of its own.
+                guard !isRetry, isWanted(), wasConnected || error.code != .timedOut else { throw error }
+                isRetry = true
+            }
+        }
+    }
+
+    private func connection(to share: String) throws(SMBError) -> SMBContext {
+        if takeReconnect() { connections.removeAll() }
+        if let existing = connections[share] { return existing }
+        let connection = try connect(to: share)
+        connections[share] = connection
+        return connection
+    }
+
+    /// One deadline covers the name lookup and the handshake.
+    private func connect(to share: String) throws(SMBError) -> SMBContext {
+        let started = SMBClock.now
+        let deadline = started + login.configuration.connectTimeout.seconds
+        let connection = try SMBContext(login, share: share)
+        do throws(SMBError) {
+            try dial(connection, until: deadline)
+            try connection.raceAddresses()
+            try wait(for: connection.connected, on: connection, until: deadline)
+            if let error = connection.connectError { throw error }
+            login.log.log(.info, "[SMB-METADATA] connected conn=\(connection.label) "
+                + "elapsedMs=\(SMBClock.milliseconds(since: started)) \(connection.negotiated)")
+            return connection
+        } catch {
+            logFailure("connect", of: connection, error, since: started)
+            throw error
+        }
+    }
+
+    private func dial(_ connection: SMBContext, until deadline: Double) throws(SMBError) {
+        let wakeup = try wakeup()
+        try checkWanted(until: deadline)
+        let returned = Mutex<Int32?>(nil)
+        SMBDialer.dial(connection, log: login.log) { status in
+            returned.withLock { $0 = status }
+            wakeup.signal()
+        }
+        while true {
+            wakeup.clear()
+            if let status = returned.withLock({ $0 }) {
+                guard status == 0 else { throw SMBError(.unreachable) }
+                return
+            }
+            // The helper has the connection. Leaving here just lets go of it.
+            try checkWanted(until: deadline)
+            wakeup.wait(until: deadline)
+        }
+    }
+
+    /// Sends one request and waits for its answer, whatever that says. What
+    /// `request` hands to libsmb2 has to stay valid until this returns or throws,
+    /// not longer: a request without an answer takes its connection down.
+    func exchange(
+        on connection: SMBContext, _ request: (SMBContext, SMBReply) -> Int32
+    ) throws(SMBError) -> SMBReply {
+        let reply = SMBReply()
+        do throws(SMBError) {
+            guard connection.pointer != nil, request(connection, reply) == 0 else { throw SMBError(.connectionLost) }
+            try wait(
+                for: reply, on: connection,
+                until: reply.start + login.configuration.requestTimeout.seconds
+            )
+        } catch {
+            withExtendedLifetime(reply) { connection.destroy() }
+            logFailure("request", of: connection, error, since: reply.start)
+            throw error
+        }
+        return reply
+    }
+
+    private func wait(
+        for reply: SMBReply, on connection: SMBContext, until deadline: Double
+    ) throws(SMBError) {
+        let wakeup = try wakeup()
+        while reply.status == nil {
+            wakeup.clear()
+            try checkWanted(until: deadline)
+            do throws(SMBError) {
+                try connection.service(until: deadline, or: wakeup)
+            } catch {
+                guard reply.status != nil else { throw error }
+            }
+        }
+    }
+
+    private func checkWanted(until deadline: Double) throws(SMBError) {
+        guard !login.isClosed else { throw SMBError(.closed) }
+        if takeReconnect() {
+            connections.removeAll()
+            throw SMBError(.connectionLost)
+        }
+        guard SMBClock.now < deadline else { throw SMBError(.timedOut) }
+    }
+
+    private func takeReconnect() -> Bool {
+        line.withLock { line in
+            defer { line.reconnects = false }
+            return line.reconnects
+        }
+    }
+
+    private func wakeup() throws(SMBError) -> SMBWakeup {
+        try line.withLock { line throws(SMBError) in
+            if let wakeup = line.wakeup { return wakeup }
+            let wakeup = try SMBWakeup()
+            line.wakeup = wakeup
+            return wakeup
+        }
+    }
+
+    private func logFailure(_ stage: String, of connection: SMBContext, _ error: SMBError, since start: Double) {
+        guard error.code != .closed else { return }
+        login.log.log(.error, "[SMB-METADATA] \(stage) failed conn=\(connection.label) error=\(error) "
+            + "elapsedMs=\(SMBClock.milliseconds(since: start))")
+    }
+}
