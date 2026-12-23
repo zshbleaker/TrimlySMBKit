@@ -13,7 +13,8 @@ let package = Package(
     name: "TrimlySMBKit",
     platforms: [.macOS(.v26), .iOS(.v26), .tvOS(.v26), .visionOS(.v26)],
     products: [
-        .library(name: "TrimlySMBKit", targets: ["TrimlySMBKit"]),
+        // Dynamic, like libsmb2: an app ships each as a framework of its own.
+        .library(name: "TrimlySMBKit", type: .dynamic, targets: ["TrimlySMBKit"]),
     ],
     dependencies: [
         // An exact version: the fork carries fixes the library depends on, and

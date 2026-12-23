@@ -146,16 +146,16 @@ In Xcode: File > Add Package Dependencies, enter
 `https://github.com/zshbleaker/TrimlySMBKit`, keep the rule Up to Next Major
 Version from 1.0.0, and add the `TrimlySMBKit` product to your target.
 
-### The dynamic libsmb2
+### Two dynamic libraries
 
-libsmb2 is built as a dynamic library of its own, and what you ship has to
-contain it:
+TrimlySMBKit and libsmb2 are each built as a dynamic library, and what you ship
+has to contain both:
 
-- Xcode embeds `libsmb2.framework` in an app whose target depends on the
-  package. If only a framework of yours links the package, check that the app
-  embeds it.
-- `swift build` puts `liblibsmb2.dylib` beside the executable. Keep the two
-  together when you copy a tool elsewhere.
+- Xcode embeds `TrimlySMBKit.framework` and `libsmb2.framework` in an app whose
+  target depends on the package. If only a framework of yours links the package,
+  check that the app embeds them.
+- `swift build` puts `libTrimlySMBKit.dylib` and `liblibsmb2.dylib` beside the
+  executable. Keep them together when you copy a tool elsewhere.
 
 ## Measuring
 

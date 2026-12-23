@@ -3,6 +3,14 @@
 All notable changes to this project are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-12-23
+
+### Changed
+
+- The `TrimlySMBKit` product is a dynamic library. An app now ships
+  `TrimlySMBKit.framework` beside `libsmb2.framework`, and a tool built with
+  `swift build` needs `libTrimlySMBKit.dylib` beside it. The API is the same.
+
 ## [1.0.2] - 2026-12-23
 
 ### Added
@@ -56,6 +64,7 @@ All notable changes to this project are written down here. The format follows
 - `smbprobe`, `Examples/ProbeApp`, a fake SMB server for tests and benchmark
   scripts.
 
+[1.1.0]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.1.0
 [1.0.2]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.0.2
 [1.0.1]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.0.1
 [1.0.0]: https://github.com/zshbleaker/TrimlySMBKit/releases/tag/1.0.0
