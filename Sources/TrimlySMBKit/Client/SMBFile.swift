@@ -32,13 +32,25 @@ import Foundation
 /// the caller noticing, but the same part of a read only once. A read either
 /// returns everything it was asked for or throws.
 ///
+/// ## A file that changes
+///
+/// The server may forget an open file, when it restarts or the connection is
+/// lost. The library then opens the path again, and the file that is there now
+/// has to be the one it opened first: a file, with the same size and, where the
+/// server gives one, the same modification date. Otherwise all reads, from then
+/// on and for good, throw ``SMBError/Code/fileChanged``, and no byte of the other
+/// file is returned. To go on, open the path again with ``SMBClient``.
+///
+/// So a file that is still being written can be read, but only until it has to be
+/// opened again. Writing to a file while it stays open is not noticed.
+///
 /// ## Closing
 ///
 /// ``close()`` closes the file on the server, and so does releasing it. The file
 /// keeps its client alive, so the client need not be kept for it.
 public final class SMBFile: Sendable {
-    /// The file's name, size and dates when it was opened. For a file that was
-    /// opened as an ``SMBItem``, this is that item.
+    /// The file's name, size and dates when it was first opened. For a file that
+    /// was opened as an ``SMBItem``, this is that item.
     public let item: SMBItem
     let client: SMBClient
     private let media: SMBMediaFile
@@ -72,7 +84,9 @@ public final class SMBFile: Sendable {
     /// once. Requests the server already has are finished in the background.
     ///
     /// - Throws: ``SMBError/Code/truncated`` when the file has become shorter
-    ///   than ``size``, and ``SMBError/Code/closed`` after ``close()``.
+    ///   than ``size``, ``SMBError/Code/fileChanged`` when the path leads to
+    ///   another version of the file by now, and ``SMBError/Code/closed`` after
+    ///   ``close()``.
     public func read(
         _ range: Range<Int64>, priority: SMBPriority = .interactive
     ) async throws(SMBError) -> Data {
@@ -108,6 +122,7 @@ public final class SMBFile: Sendable {
 
     /// Begins to read a range inside the file.
     func start(_ range: Range<Int64>, _ priority: SMBPriority) throws(SMBError) -> SMBRead {
+        guard !media.hasChanged else { throw SMBError(.fileChanged) }
         let read = try SMBRead(range, of: media, priority: priority)
         client.pool.start(read)
         return read

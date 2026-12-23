@@ -105,10 +105,10 @@ final class SMBRead: Sendable {
         answer.give(.success(buffer.data))
     }
 
-    /// Ends the read. That a file has been closed explains whatever happens to
-    /// its reads.
+    /// Ends the read. That a file has been closed, or replaced on the server,
+    /// explains whatever happens to its reads.
     func fail(_ error: SMBError) {
-        answer.give(.failure(file.isClosed ? SMBError(.closed) : error))
+        answer.give(.failure(file.isClosed ? SMBError(.closed) : file.hasChanged ? SMBError(.fileChanged) : error))
     }
 }
 

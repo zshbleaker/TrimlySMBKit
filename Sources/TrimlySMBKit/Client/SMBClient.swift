@@ -204,8 +204,11 @@ public final class SMBClient: Sendable {
     /// Opens a file whose attributes are known, from a listing or an earlier
     /// session. This does not ask the server for them again.
     ///
-    /// If the file has become shorter in the meantime, reads beyond its end throw
-    /// ``SMBError/Code/truncated``.
+    /// The item is not compared with what the server opens, so it may be older
+    /// than the file. If the file has become shorter in the meantime, reads beyond
+    /// its end throw ``SMBError/Code/truncated``. Once the server has opened it,
+    /// all reads come from that version of the file, see
+    /// ``SMBError/Code/fileChanged``.
     ///
     /// - Parameters:
     ///   - item: The file, with its size.
@@ -229,7 +232,8 @@ public final class SMBClient: Sendable {
     /// Replaces every connection, for example after the network has changed.
     ///
     /// Requests and reads that are on their way are cut off and tried once more
-    /// on a new connection. Open files stay open. Returns at once.
+    /// on a new connection. Open files stay open, unless they have changed on the
+    /// server, see ``SMBError/Code/fileChanged``. Returns at once.
     public func reconnect() {
         metadata.reconnect()
         pool.post(.disconnect(login: login.id, whenIdle: false), to: login)

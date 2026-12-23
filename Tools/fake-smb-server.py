@@ -60,6 +60,12 @@ The control port takes one command per line and answers each with one line:
     release   resume paused responses
     expire    forget every open file: later READs on them get FILE_CLOSED
     expire X  the same for the files named X only
+    replace NAME SIZE LETTER DATE
+              every file called NAME outside the tree is another one from now on,
+              as if it had been renamed over: SIZE bytes, each of them LETTER,
+              last written at DATE, such as 2024-05-01T10:00:00 in UTC, or never
+              for `-`. What is open goes on as the file it was, until `expire` or
+              `drop` makes the client open it again. NAME may contain spaces
     logout    forget every login: later requests get USER_SESSION_DELETED
     deny      refuse logins with LOGON_FAILURE
     allow     accept them again
@@ -203,14 +209,15 @@ class Server:
         self.rtt, self.rate = options.rtt / 1000, options.rate * 1e6
         self.max_read, self.size = options.max_read, options.size
         self.pattern = memoryview(bytes(o & 0xFF for o in range(PERIOD)) * (self.max_read // PERIOD + 2))
-        self.contents = {}  # leaf name: the bytes of a --content file
+        self.contents = {}  # leaf name: node and bytes of a --content file or of one put there by `replace`
         for name, path in options.content:
             with open(path, "rb") as source:
-                self.contents[name] = memoryview(source.read())
+                data = source.read()
+            self.contents[name] = Node(NORMAL, len(data), (0,) * 4), memoryview(data)
         self.lock = threading.Lock()
         self.counts = collections.Counter()
         self.clients = set()
-        self.files = {}  # file id: name, node and, for a folder, the entries not sent yet
+        self.files = {}  # file id: name, node, content if any and, for a folder, the entries not sent yet
         self.next_file = 1
         self.link_free = 0.0
         self.opened = []
@@ -253,6 +260,10 @@ class Server:
                 self.files.clear()
             elif line.startswith("expire "):
                 self.files = {key: file for key, file in self.files.items() if file.name != line[7:]}
+            elif line.startswith("replace "):
+                name, size, letter, written = line[8:].rsplit(" ", 3)
+                times = (0,) * 4 if written == "-" else node(written).times
+                self.contents[name] = Node(NORMAL, int(size), times), memoryview(letter.encode() * int(size))
             elif line == "logout":
                 self.logins += 1
             elif line in ("deny", "allow"):
@@ -281,32 +292,32 @@ class Server:
         return "ok"
 
     def find(self, share, name, options):
-        """(status, node) of the thing a CREATE names."""
-        leaf = name.rpartition("\\")[2]
+        """(status, node, content) of the thing a CREATE names. The content is None unless it has its own."""
+        leaf, content = name.rpartition("\\")[2], None
         if share == "IPC$":
-            return (0, Node(NORMAL, 0, (0,) * 4)) if name == "srvsvc" else (NAME_NOT_FOUND, None)
+            return (0, Node(NORMAL, 0, (0,) * 4), None) if name == "srvsvc" else (NAME_NOT_FOUND, None, None)
         found = TREE.get(name)
         if not found:
             if leaf.startswith("missing"):
-                return NAME_NOT_FOUND, None
+                return NAME_NOT_FOUND, None, None
             if leaf.startswith("posing"):
-                return 0, TREE["empty"]
+                return 0, TREE["empty"], None
             if options & DIRECTORY_FILE and leaf.startswith(("bad", "stuck", "hangup", "broken", "media")):
-                return 0, TREE["empty"]
-            content = self.contents.get(leaf)
-            size = self.size if content is None else len(content)
-            found = OLD if leaf.startswith("old") else Node(NORMAL, size, (0,) * 4)
+                return 0, TREE["empty"], None
+            found = OLD if leaf.startswith("old") else Node(NORMAL, self.size, (0,) * 4)
+            if leaf in self.contents:
+                found, content = self.contents[leaf]
         if found.attributes & REPARSE_POINT and not options & OPEN_REPARSE_POINT:
-            return STOPPED_ON_SYMLINK, None
+            return STOPPED_ON_SYMLINK, None, None
         if options & DIRECTORY_FILE and not found.attributes & DIRECTORY:
-            return NOT_A_DIRECTORY, None
+            return NOT_A_DIRECTORY, None, None
         if options & NON_DIRECTORY_FILE and found.attributes & DIRECTORY:
-            return IS_A_DIRECTORY, None
-        return 0, found
+            return IS_A_DIRECTORY, None, None
+        return 0, found, content
 
     def reply(self, command, body, state):
         """(status, fixed body) for one request, None for no answer. A READ adds
-        the file offset, the data length and the bytes of its --content file."""
+        the file offset, the data length and the bytes of a file with its own."""
         if command == 0:
             return 0, struct.pack("<HHHH16sIIIIQQHHI", 65, 1, self.dialect, 0, b"g" * 16, 4, 8 << 20,
                                   self.max_read, 8 << 20, 0, 0, 128, 0, 0)
@@ -335,7 +346,7 @@ class Server:
             name = body[start - 64:start - 64 + length].decode("utf-16le")
             with self.lock:
                 self.opened.append(name)
-            status, found = self.find(state["share"], name, struct.unpack_from("<I", body, 40)[0])
+                status, found, content = self.find(state["share"], name, struct.unpack_from("<I", body, 40)[0])
             state["file"] = None
             state["delay"] = name.rpartition("\\")[2].startswith("late")
             if status:
@@ -343,7 +354,7 @@ class Server:
             with self.lock:
                 file_id = struct.pack("<QQ", self.next_file, self.next_file)
                 self.next_file += 1
-                self.files[file_id] = types.SimpleNamespace(name=name, node=found, entries=None)
+                self.files[file_id] = types.SimpleNamespace(name=name, node=found, content=content, entries=None)
                 self.share, = struct.unpack_from("<I", body, 32)
             state["file"] = file_id
             return 0, (struct.pack("<HBBIQQQQQQII", 89, 0, 0, 1, *found.times, found.size, found.size,
@@ -418,8 +429,7 @@ class Server:
             if offset >= size or leaf.startswith("eof"):
                 return END_OF_FILE, ERROR
             length = min(length, self.max_read, size - offset, 100_000 if leaf.startswith("short") else length)
-            content = self.contents.get(leaf) if file.name not in TREE else None
-            return 0, struct.pack("<HBBIII", 17, 80, 0, length, 0, 0), offset, length, content
+            return 0, struct.pack("<HBBIII", 17, 80, 0, length, 0, 0), offset, length, file.content
         if command in (2, 4, 13):
             return 0, struct.pack("<HH", 4, 0)
         return NOT_SUPPORTED, ERROR

@@ -34,6 +34,10 @@ public struct SMBError: Error, Hashable, Sendable {
         case encryptionUnavailable
         /// The file is shorter than its attributes said.
         case truncated
+        /// The path leads to another version of the file than the one that was
+        /// opened. The open file is of no more use; open the path again, and use
+        /// nothing that was read before together with what is read then.
+        case fileChanged
         /// The client or file has been closed.
         case closed
         /// The task was cancelled.
@@ -81,6 +85,7 @@ extension SMBError: LocalizedError {
         case .symbolicLink: "The path leads through a symbolic link, which is not followed."
         case .encryptionUnavailable: "The server does not support the required encryption."
         case .truncated: "The file is shorter than expected."
+        case .fileChanged: "The file has changed on the server since it was opened."
         case .closed: "The connection has been closed."
         case .cancelled: "The operation was cancelled."
         case .failed: "The server could not complete the request."

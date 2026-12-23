@@ -3,6 +3,23 @@
 All notable changes to this project are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `SMBError.Code.fileChanged`: the path leads to another version of the file than
+  the one that was opened. Code with an exhaustive `switch` over `SMBError.Code`
+  has to handle the new case.
+
+### Fixed
+
+- An `SMBFile` no longer returns bytes of two files. When a connection or a handle
+  was lost and another file had taken the path, reads went on in the new one. Now
+  the kind, the size and the modification date are compared with those of the
+  first opening before anything is read, and when they differ, this and every
+  later read of the file throws `fileChanged`. That includes a file that has grown
+  because it is still being written. Other files on the connection go on.
+
 ## [1.2.0] - 2026-12-23
 
 ### Changed

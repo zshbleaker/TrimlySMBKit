@@ -117,6 +117,9 @@ offsets, status codes and durations. Messages that can repeat go through
 - One connection for each login and share; beyond the limit they take turns.
 - A READ error ends the request, reopens the file or replaces the connection,
   depending on the server's status, see `SMBReplyFailure`.
+- What the first CREATE of an `SMBFile` answered is its version. Every later one
+  is compared with it before a READ goes out on the new handle, see
+  `SMBMediaFile.isStillTheSame`. Bytes of two versions never leave one `SMBFile`.
 - A part of a read that was sent is repeated at most once. A refused login is
   not repeated at all.
 - A symbolic link is not followed. `smb2_open_async` would follow it, and it

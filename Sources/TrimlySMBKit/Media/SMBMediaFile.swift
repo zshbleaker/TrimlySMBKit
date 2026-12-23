@@ -9,7 +9,8 @@ final class SMBMediaFile: Sendable {
     let id = UUID()
     let tree: SMBTree
     let path: SMBPath
-    private let description = Mutex<SMBItem?>(nil)
+    private let first = Mutex<SMBItem?>(nil)
+    private let changed = Atomic(false)
     private let closed = Atomic(false)
     private let window = Atomic(SMBReadWindow.quantum)
 
@@ -18,11 +19,27 @@ final class SMBMediaFile: Sendable {
         self.path = path
     }
 
-    /// What the server said about the file when it was last opened, `nil` before
-    /// that.
-    var item: SMBItem? {
-        get { description.withLock { $0 } }
-        set { description.withLock { $0 = newValue } }
+    /// What the server said about the file when it was first opened, `nil` before
+    /// that. This is the version that all bytes have to come from.
+    var item: SMBItem? { first.withLock { $0 } }
+
+    /// The path led to another version when it was opened again. Never reset: a
+    /// reader that has seen bytes of the old one must not get any of the new one,
+    /// nor go on if the old one comes back.
+    var hasChanged: Bool { changed.load(ordering: .acquiring) }
+
+    /// To be asked whenever the server has opened the file, with what it said,
+    /// before anything is read through the new handle.
+    func isStillTheSame(as opened: SMBItem) -> Bool {
+        let isSame = first.withLock { first in
+            guard let known = first else {
+                first = opened
+                return true
+            }
+            return known.isSameVersion(as: opened)
+        }
+        if !isSame { changed.store(true, ordering: .releasing) }
+        return isSame
     }
 
     /// Names the file in the log.
@@ -38,5 +55,18 @@ final class SMBMediaFile: Sendable {
     var readWindow: Int {
         get { window.load(ordering: .relaxed) }
         set { window.store(newValue, ordering: .relaxed) }
+    }
+}
+
+extension SMBItem {
+    /// Whether nothing says that this is another file or that it was written to.
+    /// It is no proof: a file can be replaced by one of the same size and date.
+    ///
+    /// The creation date is left out. A server whose file system has none may
+    /// derive it from the other dates, so it can change by itself.
+    func isSameVersion(as other: SMBItem) -> Bool {
+        guard kind == other.kind, size == other.size else { return false }
+        guard let modificationDate, let otherDate = other.modificationDate else { return true }
+        return modificationDate == otherDate
     }
 }

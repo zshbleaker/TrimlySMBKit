@@ -108,6 +108,28 @@ example does not.
 to that size. One that has become shorter makes a read beyond its end throw
 ``SMBError/Code/truncated``.
 
+All bytes that one ``SMBFile`` returns come from one version of the file. When a
+connection is lost, the library opens the path again and compares the size and
+the modification date with those of the first time. If they differ, this and every
+later read of the file throws ``SMBError/Code/fileChanged``, while other files on
+the connection go on. Throw away what you have kept of the file, and open its path
+again:
+
+```swift
+do throws(SMBError) {
+    return try await file.read(range)
+} catch {
+    guard error.code == .fileChanged else { throw error }
+    cache.removeAll()
+    file = try await client.open(file.path)
+    return try await file.read(range)
+}
+```
+
+This also happens to a file that is still being recorded and has grown when its
+connection is lost. A file replaced by one of the same size and date, or written
+to while it stays open, is not noticed.
+
 ## Opening ahead of time
 
 ``SMBClient/open(_:priority:)-(SMBPath,SMBPriority)`` returns when the server has

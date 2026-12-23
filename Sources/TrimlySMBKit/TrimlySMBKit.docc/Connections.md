@@ -31,6 +31,9 @@ connects again.
 - A read is repeated on a new connection without the caller noticing. A part of
   a read that was already on its way is repeated once; the next loss ends the
   read with the error.
+- Open files are opened again by their path. One that is another version by then
+  is not read any further: its reads throw ``SMBError/Code/fileChanged``, see
+  <doc:ReadingMedia>.
 - A listing or query is repeated once, and so is opening an ``SMBPath``. A
   connect that timed out is not.
 - A refused login is not repeated.
@@ -71,8 +74,8 @@ The library does not watch the network or the app's state. Tell it:
   what nothing uses, and the next request connects again. Connections with open
   files stay until they are closed.
 - **The network has changed:** ``SMBClient/reconnect()``. Every connection is
-  replaced, open files stay open, and reads that are on their way are tried
-  again. `NWPathMonitor` tells you when.
+  replaced, open files stay open unless they have changed, and reads that are on
+  their way are tried again. `NWPathMonitor` tells you when.
 
 Without these calls a dead connection is still found out, by a request that
 fails or times out, or by TCP keepalive, and replaced.

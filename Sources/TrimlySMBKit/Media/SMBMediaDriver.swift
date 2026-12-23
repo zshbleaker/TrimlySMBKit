@@ -289,11 +289,11 @@ final class SMBMediaDriver {
 
     private func dropUnwanted() {
         // READs on their way are finished without their caller.
-        for read in sent where read.block.file.isClosed { read.block.read.fail(SMBError(.closed)) }
-        pending.removeAll { block in
+        for block in sent.map(\.block) + pending {
             if block.file.isClosed { block.read.fail(SMBError(.closed)) }
-            return block.read.isFinished
+            if block.file.hasChanged { block.read.fail(SMBError(.fileChanged)) }
         }
+        pending.removeAll(where: \.read.isFinished)
     }
 
     // MARK: Whom the connection is for
@@ -511,8 +511,12 @@ final class SMBMediaDriver {
                 throw SMBError(.connectionLost)
             }
             handles[file.id] = handle
-            file.item = SMBItem(path: file.path, created)
             file.readWindow = window.limit
+            guard !file.isStillTheSame(as: SMBItem(path: file.path, created)) else { return }
+            // Nothing goes out on this handle but the CLOSE, whether or not the
+            // caller closes the file as well. `dropUnwanted` ends its reads.
+            closing.insert(file.id)
+            logFailure("open", of: file, at: 0, reply, "error=\(SMBError(.fileChanged))")
             return
         }
         // A wrong path or a missing right cannot fail another file.
