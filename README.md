@@ -20,7 +20,8 @@ the link idle for a round trip every time. TrimlySMBKit does not wait:
   a long queue, so it stays within about a second of what the link carries.
 - **Read-ahead.** `SMBFile.chunks` asks for the next chunks while you use the
   last one. A caller that schedules its own reads can ask `SMBFile.readWindow`
-  how much to keep out.
+  how much to keep out, see
+  [Scheduling reads yourself](Sources/TrimlySMBKit/TrimlySMBKit.docc/SchedulingReads.md).
 - **Priorities.** A full link has to be shared. What a player is waiting for
   goes first, thumbnails and analysis still get through, and a read that has
   waited for 3 seconds goes next whatever its priority.
@@ -74,7 +75,8 @@ client.close()
 The DocC documentation in `Sources/TrimlySMBKit/TrimlySMBKit.docc` goes on from
 here: reading fast, playing with `AVPlayer`, connections and time limits, and
 finding servers. `Snippets/PlayWithAVPlayer.swift` plays a file with
-`AVPlayer`.
+`AVPlayer`, and `Snippets/ScheduleReads.swift` reads one with a cache and a
+read-ahead of its own.
 
 ## What it does for you
 

@@ -13,8 +13,8 @@ Sources/TrimlySMBKit/     the library
   TrimlySMBKit.docc/      documentation
 Sources/SMBProbeCore/     the measurements
 Sources/smbprobe/         the command-line tool
-Snippets/                 the AVPlayer example
-Tests/                    TrimlySMBKitTests, and SMBProbeTests for the tools and the example
+Snippets/                 the examples the documentation shows
+Tests/                    TrimlySMBKitTests, and SMBProbeTests for the tools and the examples
 Tools/                    fake server, test and benchmark scripts
 Examples/ProbeApp/        the measurements as an app, an Xcode project
 ```

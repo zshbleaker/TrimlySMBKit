@@ -29,6 +29,7 @@ to the library. The caller says what it needs and how urgent it is.
 ### Reading media
 
 - <doc:ReadingMedia>
+- <doc:SchedulingReads>
 - <doc:PlayingWithAVFoundation>
 - ``SMBFile``
 - ``SMBFile/Chunks``

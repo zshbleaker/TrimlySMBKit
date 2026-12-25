@@ -23,6 +23,7 @@ the slow way.
 256 KiB to 8 MiB. It follows the round trip and the rate. ``SMBFile/chunks(in:chunkSize:priority:)``
 keeps about that much ahead by itself. If you schedule your own reads, keep
 about that many bytes out: fewer leave the link idle, more only wait in line.
+<doc:SchedulingReads> shows a scheduler with a cache of its own.
 
 ## Priorities
 

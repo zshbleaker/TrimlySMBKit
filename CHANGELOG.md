@@ -3,6 +3,14 @@
 All notable changes to this project are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Documentation for a caller that schedules its reads itself, with a cache,
+  read-ahead and priorities of its own: the article "Scheduling reads yourself"
+  and `Snippets/ScheduleReads.swift`.
+
 ## [1.2.2] - 2026-12-23
 
 ### Changed

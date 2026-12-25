@@ -125,4 +125,4 @@ matters.
 very little by itself. Where the link is not much faster than the bit rate of
 the media, an app needs a read-ahead of its own: keep what comes next in memory,
 read it as ``SMBPriority/readAhead``, and answer the loader from there. The
-example does not do that.
+example does not do that; <doc:SchedulingReads> shows the reading side of it.
