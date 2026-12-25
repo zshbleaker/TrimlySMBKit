@@ -13,32 +13,40 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Tests run one at a time: many of them measure waiting times, which a runner with
+# three cores does not keep while it runs other tests beside them.
+# One job for every configuration: GitHub hands out only a few macOS runners at a
+# time, and a job that waits too long for one is cancelled.
 jobs:
   test:
-    name: ${{ matrix.name }}
+    name: Tests
     runs-on: macos-26
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Tests
-            command: Tools/test.sh
-          - name: Address sanitizer
-            command: Tools/test.sh --asan
-          - name: Thread sanitizer
-            command: Tools/test.sh --tsan
-          - name: Other platforms
-            command: Tools/test.sh --platforms
-          - name: Example app
-            command: Tools/test.sh --example
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
         with:
           persist-credentials: false
       - run: xcrun swift --version
-      - run: ${{ matrix.command }}
-        timeout-minutes: 25
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: Tools/test.sh --no-parallel
+        timeout-minutes: 20
+      - name: Address sanitizer
+        if: ${{ !cancelled() }}
+        run: Tools/test.sh --asan --no-parallel
+        timeout-minutes: 20
+      - name: Thread sanitizer
+        if: ${{ !cancelled() }}
+        run: Tools/test.sh --tsan --no-parallel
+        timeout-minutes: 20
+      - name: Other platforms
+        if: ${{ !cancelled() }}
+        run: Tools/test.sh --platforms
+        timeout-minutes: 15
+      - name: Example app
+        if: ${{ !cancelled() }}
+        run: Tools/test.sh --example
+        timeout-minutes: 15
       # A test run that hangs prints nothing more; its stacks say where it waits.
       - name: Stacks of a test run that did not end
         if: failure()
