@@ -69,12 +69,12 @@ enum SMBNetBIOS {
         return nil
     }
 
-    /// Asks the machine at `address` once, and waits a second at most.
-    static func name(of address: String, port: UInt16 = 137) async -> String? {
+    /// Asks the machine at `address` once, and waits `limit` at most.
+    static func name(of address: String, port: UInt16 = 137, within limit: Duration = .seconds(1)) async -> String? {
         guard let port = NWEndpoint.Port(rawValue: port) else { return nil }
         let transaction = UInt16.random(in: 1...UInt16.max)
         let connection = NWConnection(host: NWEndpoint.Host(address), port: port, using: .udp)
-        return await SMBNetworkQuestion.ask(over: connection, within: .seconds(1), otherwise: nil) {
+        return await SMBNetworkQuestion.ask(over: connection, within: limit, otherwise: nil) {
             connection, answer in
             connection.stateUpdateHandler = { [weak connection] state in
                 switch state {

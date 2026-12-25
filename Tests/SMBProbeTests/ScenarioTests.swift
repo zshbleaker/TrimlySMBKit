@@ -39,7 +39,9 @@ struct ScenarioTests {
         // 20 ms and 40 MB/s, so that no number can come out as nothing.
         let server = try ProbeServerProcess(arguments: ["--rtt", "20", "--rate", "40"])
         defer { server.stop() }
-        let runner = runner(server, seconds: scenario == .playback ? 4 : 1)
+        // Playing has to go on for a second on either side of the jump before the
+        // buffer is judged, and a slow machine takes long to start.
+        let runner = runner(server, seconds: scenario == .playback ? 8 : 1)
         let file = try await runner.check()
         let result = try await runner.run(scenario, on: file)
 

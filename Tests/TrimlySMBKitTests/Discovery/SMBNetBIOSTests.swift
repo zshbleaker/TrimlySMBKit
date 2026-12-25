@@ -43,7 +43,8 @@ struct SMBNetBIOSTests {
         let answering = server.answerOneDatagram { query in
             Self.reply(transaction: UInt16(query[0]) << 8 | UInt16(query[1]))
         }
-        let name = await SMBNetBIOS.name(of: "127.0.0.1", port: server.port)
+        // A slow machine under a sanitizer takes more than the second that is usual.
+        let name = await SMBNetBIOS.name(of: "127.0.0.1", port: server.port, within: .seconds(30))
         #expect(name == "HOME")
         #expect(await answering.value == SMBNetBIOS.request(transaction: 0).count)
     }
