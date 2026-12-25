@@ -156,17 +156,23 @@ struct SMBMetadataLineTests {
     @Test("many requests at once all have their turn")
     func crowd() async throws {
         let metadata = metadata
-        let sum = Atomic(0)
+        let sum = Counter()
         await withTaskGroup(of: Void.self) { group in
             for index in 0..<500 {
                 group.addTask {
                     try? await metadata.run(on: "share", priority: { SMBPriority.allCases[index % SMBPriority.allCases.count] }) { _, _ in
-                        _ = sum.add(1, ordering: .relaxed)
+                        _ = sum.value.add(1, ordering: .relaxed)
                     }
                 }
             }
         }
-        #expect(sum.load(ordering: .relaxed) == 500)
+        #expect(sum.value.load(ordering: .relaxed) == 500)
         #expect(metadata.waitingCount == 0)
     }
+}
+
+/// In a class, because Swift 6.3 refuses a task group whose tasks capture a local
+/// `Atomic`.
+private nonisolated final class Counter: Sendable {
+    let value = Atomic(0)
 }
