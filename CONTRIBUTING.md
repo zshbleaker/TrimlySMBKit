@@ -29,6 +29,8 @@ Tools/test.sh                   # all tests
 Tools/test.sh --asan            # under AddressSanitizer
 Tools/test.sh --tsan            # under ThreadSanitizer
 Tools/test.sh --filter SMBPath  # further arguments go to swift test
+Tools/test.sh --platforms       # compile only, for iOS, tvOS and visionOS
+Tools/test.sh --example         # build the example app for iOS and tvOS
 ```
 
 `Tools/test.sh` is `swift test` with one difference that matters: it fails when

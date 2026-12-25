@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Nothing here needs more than reading the code, and no secret is used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Tests
+            command: Tools/test.sh
+          - name: Address sanitizer
+            command: Tools/test.sh --asan
+          - name: Thread sanitizer
+            command: Tools/test.sh --tsan
+          - name: Other platforms
+            command: Tools/test.sh --platforms
+          - name: Example app
+            command: Tools/test.sh --example
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          persist-credentials: false
+      - run: xcrun swift --version
+      - run: ${{ matrix.command }}
+        timeout-minutes: 25
+      # A test run that hangs prints nothing more; its stacks say where it waits.
+      - name: Stacks of a test run that did not end
+        if: failure()
+        run: |
+          for pid in $(pgrep -f swiftpm-testing-helper); do sample "$pid" 3 -mayDie || true; done
