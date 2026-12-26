@@ -17,9 +17,9 @@ struct SMBMediaDriverTests {
             }
         }
 
-        func read(_ file: SMBMediaFile, _ priority: SMBPriority = .playback) throws -> SMBRead {
+        func read(_ file: SMBMediaFile, _ priority: SMBPriority = .playback, at instant: Double? = nil) throws -> SMBRead {
             let read = try SMBRead(0..<1_000, of: file, priority: priority)
-            driver.step([.read(read)])
+            driver.step([.read(read)], at: instant)
             return read
         }
 
@@ -130,22 +130,22 @@ struct SMBMediaDriverTests {
     func onlyConnect() async throws {
         let rig = Rig()
         let login = SMBLogin.test(host: "nas.invalid", connectTimeout: .milliseconds(100))
-        func open() throws -> SMBRead {
+        func open(at instant: Double) throws -> SMBRead {
             let opening = try SMBRead(0..<0, of: file(login), waitsForOneConnect: true) { .interactive }
-            rig.driver.step([.read(opening)])
+            rig.driver.step([.read(opening)], at: instant)
             return opening
         }
-        let first = try open()
-        let read = try rig.read(file(login))
-        // Blocks the thread on purpose. A sleeping task or a dispatch timer has to
-        // get a thread first, and with other tests running that can take longer
-        // than the timeout.
-        usleep(20_000)
-        let late = try open()
-        try rig.wait()
+        // Advance the driver explicitly so scheduling cannot turn a late arrival
+        // into a request made after the first connect already timed out.
+        let first = try open(at: 0)
+        let read = try rig.read(file(login), at: 0)
+        let late = try open(at: 0.02)
+        rig.driver.step([], at: 0.099)
+        #expect(!first.isFinished)
+        rig.driver.step([], at: 0.101)
         #expect(await error(of: first) == .timedOut)
         #expect(!read.isFinished && !late.isFinished)
-        try rig.wait()
+        rig.driver.step([], at: 0.202)
         #expect(await error(of: read) == .timedOut)
         #expect(await error(of: late) == .timedOut)
     }

@@ -1,22 +1,25 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
+    # README and DocC examples are tested alongside the code.
+    paths-ignore: [CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, THIRD_PARTY_NOTICES.md]
 
 # Nothing here needs more than reading the code, and no secret is used.
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 # Tests run one at a time: many of them measure waiting times, which a runner with
 # three cores does not keep while it runs other tests beside them.
-# One job for every configuration: GitHub hands out only a few macOS runners at a
-# time, and a job that waits too long for one is cancelled.
+# Pushes run the ordinary tests. PRs and manual runs add the full checks
+# on the same macOS runner.
 jobs:
   test:
     name: Tests
@@ -32,19 +35,19 @@ jobs:
         run: Tools/test.sh --no-parallel
         timeout-minutes: 20
       - name: Address sanitizer
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         run: Tools/test.sh --asan --no-parallel
         timeout-minutes: 20
       - name: Thread sanitizer
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         run: Tools/test.sh --tsan --no-parallel
         timeout-minutes: 20
       - name: Other platforms
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         run: Tools/test.sh --platforms
         timeout-minutes: 15
       - name: Example app
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         run: Tools/test.sh --example
         timeout-minutes: 15
       # A test run that hangs prints nothing more; its stacks say where it waits.

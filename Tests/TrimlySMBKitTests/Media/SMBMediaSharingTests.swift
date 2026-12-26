@@ -176,7 +176,13 @@ struct SMBMediaSharingTests {
         let file = try await server.client().open(known: name)
         try await file.prepare()
         _ = try await server.send("rate 5")
-        for index in 0..<8 { try await file.expectContent(at: Int64(index << 20), count: 1 << 20) } // 1.7 s
+        // A small read on the idle link measures latency without including
+        // the time to transfer a whole block. The large read measures throughput.
+        for index in 0..<8 {
+            let offset = Int64(index << 20)
+            try await file.expectContent(at: offset, count: 4096)
+            try await file.expectContent(at: offset + 4096, count: 1 << 20)
+        }
         #expect(file.readWindow == 512 << 10)
     }
 

@@ -30,7 +30,9 @@ struct FakeServerRateTests {
         var received = 0
         var start: ContinuousClock.Instant?
         var counted = 0
-        for try await chunk in file.chunks(in: 0..<Int64(settling + measured + (4 << 20)), chunkSize: 64 << 10) {
+        // Keep two full blocks in flight even before the adaptive window grows.
+        // Small chunks can starve the server while the client is descheduled.
+        for try await chunk in file.chunks(in: 0..<Int64(settling + measured + (4 << 20)), chunkSize: SMBReadWindow.quantum) {
             received += chunk.count
             if let start {
                 counted += chunk.count

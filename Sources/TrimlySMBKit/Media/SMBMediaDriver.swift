@@ -20,7 +20,7 @@ internal import SMB2
 ///
 /// ## What it does
 ///
-/// The thread calls ``step(_:)`` and ``wait(or:)`` in turn. A step takes in the
+/// The thread calls ``step(_:at:)`` and ``wait(or:)`` in turn. A step takes in the
 /// commands and then goes through these stages, starting over when one of them
 /// finds the connection lost:
 ///
@@ -142,11 +142,11 @@ final class SMBMediaDriver {
     // MARK: For the thread
 
     /// Does everything that can be done now.
-    func step(_ commands: [Command]) {
-        for command in commands { accept(command) }
+    func step(_ commands: [Command], at instant: Double? = nil) {
+        for command in commands { accept(command, at: instant) }
         while true {
             do throws(SMBError) {
-                return try advance(at: SMBClock.now)
+                return try advance(at: instant ?? SMBClock.now)
             } catch {
                 // Each round spends a retry of every read that waited for the
                 // connection, or ends it, so this comes to an end.
@@ -155,7 +155,7 @@ final class SMBMediaDriver {
         }
     }
 
-    /// Waits until ``step(_:)`` can do more.
+    /// Waits until ``step(_:at:)`` can do more.
     func wait(or wakeup: SMBWakeup) {
         let deadline = deadlines.nearest
         guard let context else {
@@ -266,10 +266,10 @@ final class SMBMediaDriver {
 
     // MARK: The stages of a step
 
-    private func accept(_ command: Command) {
+    private func accept(_ command: Command, at instant: Double?) {
         switch command {
         case .read(let read):
-            pending.append(SMBBlock(read, at: SMBClock.now))
+            pending.append(SMBBlock(read, at: instant ?? SMBClock.now))
         case .close(let id):
             if handles[id] != nil || isOpening(id) { closing.insert(id) }
         case .disconnect(let login, let whenIdle):
