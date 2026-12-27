@@ -215,6 +215,11 @@ your app can use it with a changed libsmb2. They can: put the changed one into
 TrimlySMBKit as the dynamic library it is, and if you change it, make your
 sources available too. Read the licence for what else it asks of you.
 
+## Used in Trimly
+
+[Trimly](https://apps.apple.com/app/id6773276396) uses this library throughout,
+and the library continues to change with that app.
+
 ## License
 
 TrimlySMBKit is under the MIT licence, see [LICENSE](LICENSE). That covers its
