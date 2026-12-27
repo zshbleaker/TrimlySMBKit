@@ -23,20 +23,15 @@ concurrency:
 jobs:
   test:
     name: Tests
-    # macos-26 often waits past GitHub's ~15 min give-up. This package
-    # runs on macOS 15+, and the macos-15 image still has Xcode 26.
-    runs-on: macos-15
+    # Needs Swift 6.3.3 concurrency checking (Xcode 26.6 on macos-26). The
+    # macos-15 image tops out at Xcode 26.3, which rejects this tree. When
+    # GitHub never hands out a runner, rerun-not-acquired.yml asks again.
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
         with:
           persist-credentials: false
-      # Default Xcode on macos-15 is still 16.4; this package needs 26.x / Swift 6.2.
-      - name: Select Xcode 26
-        run: |
-          app=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          test -n "$app"
-          sudo xcode-select -s "$app"
       - run: xcrun swift --version
       - name: Tests
         if: ${{ !cancelled() }}
