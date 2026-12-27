@@ -11,6 +11,7 @@ struct SMBLoginTests {
     ])
     func hosts(host: String, server: String, needsLookup: Bool) {
         let login = SMBLogin.test(host: host, port: 445)
+        #expect(SMBClient.isValidHost(host))
         #expect(login.server == server)
         #expect(login.needsLookup == needsLookup)
     }
@@ -20,6 +21,7 @@ struct SMBLoginTests {
     ])
     func noHosts(host: String) throws {
         let login = SMBLogin.test(host: host)
+        #expect(!SMBClient.isValidHost(host))
         #expect(login.server == nil)
         #expect(throws: SMBError(.invalidHost)) { _ = try SMBContext(login, share: "share") }
     }

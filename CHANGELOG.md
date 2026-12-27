@@ -5,7 +5,11 @@ All notable changes to this project are written down here. The format follows
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-27
+
 ### Added
+
+- SMBClient.isValidHost(_:) checks a host without signing in or resolving names.
 
 - Documentation for a caller that schedules its reads itself, with a cache,
   read-ahead and priorities of its own: the article "Scheduling reads yourself"

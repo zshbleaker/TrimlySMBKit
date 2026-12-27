@@ -27,17 +27,11 @@ final class SMBLogin: Sendable {
         host: String, port: UInt16, credentials: SMBCredentials,
         configuration: SMBConfiguration, log: SMBLog
     ) {
-        var host = host.lowercased()
-        if host.hasPrefix("["), host.hasSuffix("]"), host.contains(":") { host = String(host.dropFirst().dropLast()) }
-        let isAddress = Self.isAddress(host)
-        self.host = host
+        let endpoint = Self.endpoint(host, port: port)
+        self.host = endpoint.host
         self.port = port
-        needsLookup = !isAddress
-        server = if host.contains(":") {
-            isAddress ? "[\(host)]:\(port)" : nil
-        } else {
-            Self.encoded(host).map { "\($0):\(port)" }
-        }
+        needsLookup = endpoint.needsLookup
+        server = endpoint.server
         self.credentials = credentials
         self.configuration = configuration
         self.log = log
@@ -57,6 +51,18 @@ final class SMBLogin: Sendable {
         host.hasSuffix(".local") || host.hasSuffix(".local.") || host == "localhost"
     }
 
+    fileprivate static func endpoint(_ host: String, port: UInt16) -> (host: String, needsLookup: Bool, server: String?) {
+        var host = host.lowercased()
+        if host.hasPrefix("["), host.hasSuffix("]"), host.contains(":") { host = String(host.dropFirst().dropLast()) }
+        let isAddress = Self.isAddress(host)
+        let server: String? = if host.contains(":") {
+            isAddress ? "[\(host)]:\(port)" : nil
+        } else {
+            Self.encoded(host).map { "\($0):\(port)" }
+        }
+        return (host, !isAddress, server)
+    }
+
     private static func isAddress(_ host: String) -> Bool {
         var hints = addrinfo()
         hints.ai_flags = AI_NUMERICHOST
@@ -74,5 +80,12 @@ final class SMBLogin: Sendable {
         url.host = host
         guard let encoded = url.url?.host(), !encoded.isEmpty else { return nil }
         return encoded
+    }
+}
+
+extension SMBClient {
+    /// Checks the host field alone using the login rules, without DNS or a connection.
+    public static func isValidHost(_ host: String) -> Bool {
+        SMBLogin.endpoint(host, port: 445).server != nil
     }
 }
